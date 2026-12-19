@@ -148,29 +148,34 @@ public sealed class AdbClient(string host = "127.0.0.1", int port = 5037) : IDev
 
     public async Task PushFileAsync(string serial, string localPath, string remotePath, IProgress<long>? bytesSent, CancellationToken ct = default)
     {
+        // ConfigureAwait(false) throughout: this loop runs once per 64 KB, and resuming on a UI thread each time
+        // (when called from the window) cut WiFi throughput to about a tenth.
         await using var file = new FileStream(localPath, FileMode.Open, FileAccess.Read, FileShare.Read, SyncChunk, useAsync: true);
-        await using var s = await OpenSyncAsync(serial, ct);
+        var s = await OpenSyncAsync(serial, ct).ConfigureAwait(false);
+        await using var _ = s.ConfigureAwait(false);
 
         var spec = Encoding.UTF8.GetBytes(RemotePath.Normalize(remotePath) + ",33188"); // 0100644 regular file
         if (spec.Length > 1024) throw new DeviceException("Remote path too long: " + remotePath);
-        await WriteSyncHeaderAsync(s, "SEND", spec.Length, ct);
-        await s.WriteAsync(spec, ct);
+        await WriteSyncHeaderAsync(s, "SEND", spec.Length, ct).ConfigureAwait(false);
+        await s.WriteAsync(spec, ct).ConfigureAwait(false);
 
-        var buffer = new byte[SyncChunk];
+        // Each DATA chunk goes out as one write: 8-byte header + payload in the same buffer.
+        var buffer = new byte[8 + SyncChunk];
+        Encoding.ASCII.GetBytes("DATA", buffer);
         long total = 0;
         int n;
-        while ((n = await file.ReadAsync(buffer, ct)) > 0)
+        while ((n = await file.ReadAsync(buffer.AsMemory(8, SyncChunk), ct).ConfigureAwait(false)) > 0)
         {
-            await WriteSyncHeaderAsync(s, "DATA", n, ct);
-            await s.WriteAsync(buffer.AsMemory(0, n), ct);
+            BinaryPrimitives.WriteInt32LittleEndian(buffer.AsSpan(4), n);
+            await s.WriteAsync(buffer.AsMemory(0, 8 + n), ct).ConfigureAwait(false);
             total += n;
             bytesSent?.Report(total);
         }
         var mtime = (int)new DateTimeOffset(File.GetLastWriteTimeUtc(localPath)).ToUnixTimeSeconds();
-        await WriteSyncHeaderAsync(s, "DONE", mtime, ct);
+        await WriteSyncHeaderAsync(s, "DONE", mtime, ct).ConfigureAwait(false);
 
         var resp = new byte[8];
-        await s.ReadExactlyAsync(resp, ct);
+        await s.ReadExactlyAsync(resp, ct).ConfigureAwait(false);
         var id = Encoding.ASCII.GetString(resp, 0, 4);
         if (id == "FAIL")
         {

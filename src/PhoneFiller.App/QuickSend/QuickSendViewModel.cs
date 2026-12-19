@@ -186,7 +186,8 @@ public partial class QuickSendViewModel : ObservableObject
             Percent = p.BytesTotal > 0 ? 100.0 * p.BytesDone / p.BytesTotal : 0;
             Detail = $"{p.FilesDone} / {p.FilesTotal}   {p.CurrentFile}" + (p.BytesPerSecond > 0 ? $"   ·   {Fmt.Bytes((long)p.BytesPerSecond)}/s" : "");
         });
-        var outcome = await engine.RunAsync(jobId, device.Serial, progress, null, _cts.Token);
+        var ct = _cts.Token;
+        var outcome = await Task.Run(() => engine.RunAsync(jobId, device.Serial, progress, null, ct)); // off the UI thread
         Log($"outcome: {outcome.Status} {outcome.Message}");
 
         if (outcome.Status != JobStatus.Completed)

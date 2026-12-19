@@ -346,7 +346,9 @@ public partial class TransferViewModel : ObservableObject
         TransferOutcome? outcome = null;
         try
         {
-            outcome = await Engine.RunAsync(jobId, d.Serial, progress, _pause, _cts.Token);
+            // Off the UI thread: the engine's per-chunk awaits would otherwise queue behind UI work and crawl.
+            var ct = _cts.Token;
+            outcome = await Task.Run(() => Engine.RunAsync(jobId, d.Serial, progress, _pause, ct));
             AddLog(outcome.Message ?? outcome.Status.ToString());
             if (outcome.Status == JobStatus.Completed)
             {

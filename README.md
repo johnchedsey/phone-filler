@@ -1,0 +1,176 @@
+# Phone Filler
+
+A Windows app that fills an Android phone with a **random selection** from a large PC music library, over a USB cable or
+WiFi.
+
+Point it at your music folders and choose how much to send (for example 50 GB). It picks tracks or whole albums at random,
+following your genre and artist rules, and copies them to a folder on the phone. Songs you keep on the phone long-term are
+never touched and never sent twice.
+
+Built for big libraries: it is tested with more than 50,000 tracks in mixed formats (MP3, FLAC, M4A/AAC, OGG, Opus, WAV, WMA).
+
+> **Status:** early version. Library scanning, selection, resume logic and the Windows side are tested. Transfers to a
+> real phone have **not** been checked on hardware yet. See [Known limitations](#known-limitations).
+
+## Features
+
+- **Random fill up to a size cap.** Choose single tracks or whole albums. Each run is seeded and the seed is shown, so you
+  can reproduce a selection or reroll it.
+- **Genre filters.** Mark genres as "include only" or "exclude".
+- **Artist quotas.** Guarantee N tracks (or albums) from chosen artists in every fill.
+- **Profiles.** Save a set of genres, quotas, mode and size, and load it later.
+- **Protected folder.** Pick one folder on the phone for music you keep there permanently. Phone Filler reads it but never
+  writes, renames or deletes anything in it, and skips any library track already in it.
+- **Target folder.** Random picks go here. Each run asks whether to **Replace** what's there (after a confirmation) or
+  **Add** to it, skipping duplicates.
+- **Progress and resume.** Each transfer is saved to disk before any file is sent. If the cable is pulled or the PC
+  sleeps, it picks up where it stopped.
+- **Fast library view.** Sort, search and group 50k+ tracks. Browse by artist and album, and see per-genre counts.
+- **Keeps itself up to date.** It watches your music folders, so added, changed and deleted files are picked up within
+  seconds. It runs in the system tray and can start with Windows.
+- **Right-click send.** In File Explorer, "Send to phone" on audio files and "Send album to phone" on folders copy them
+  straight to the target folder.
+- **USB or WiFi.** Uses Android's own debugging connection (ADB). WiFi uses Wireless debugging on Android 11 or later.
+
+## Requirements
+
+- Windows 10 or 11, 64-bit.
+- An Android phone with **USB debugging** enabled. WiFi also needs **Wireless debugging** and Android 11+.
+- Google's Android platform-tools (`adb.exe`). Phone Filler can download these for you from Settings.
+- To build from source: the [.NET 10 SDK](https://dotnet.microsoft.com/download).
+
+## Getting started
+
+### 1. Build and run
+
+```powershell
+git clone https://github.com/johnchedsey/phone-filler.git
+cd phone-filler
+dotnet run --project src/PhoneFiller.App
+```
+
+To make a standalone exe (no .NET install needed on the PC that runs it):
+
+```powershell
+dotnet publish src/PhoneFiller.App -c Release -r win-x64 --self-contained -p:PublishSingleFile=true -o publish
+```
+
+This produces `publish\PhoneFiller.exe`, about 175 MB.
+
+### 2. Point it at your music
+
+Open **Settings**, click **Add folder…** and choose your music folder(s). The first scan reads the tags of every file. On
+a large library this takes a while; later scans only re-read files whose size or date changed. While you're there:
+
+- Click **Download platform-tools from Google** if adb isn't found.
+- Optionally click **Add to Explorer menu** for the right-click send entries.
+
+### 3. Connect your phone
+
+**USB (one-time setup on the phone)**
+1. Go to Settings → About phone and tap **Build number** seven times to unlock Developer options.
+2. In Settings → System → Developer options, turn on **USB debugging**.
+3. Plug in the cable. When the phone asks "Allow USB debugging?", tap **Allow** (tick "Always allow from this computer").
+
+**WiFi (Android 11+, PC and phone on the same network)**
+1. In Developer options, turn on **Wireless debugging** and tap it.
+2. Tap **Pair device with pairing code**. On the app's **Phone** page, enter the IP address, port and code shown on the
+   phone, then click **Pair**.
+3. Back in the phone's Wireless debugging screen, note the IP address and port shown at the top (it differs from the
+   pairing port). Enter it under **Connect**, or use **Find phones on this network**.
+
+### 4. Choose the phone folders
+
+On the **Phone** page, browse the phone's storage:
+- **Set as PROTECTED folder** on the folder holding music you keep long-term (optional).
+- **Set as TARGET folder** on the folder that should receive the random picks, for example `Music/Random`.
+
+The two folders can't overlap. Folders are remembered per phone, whether it's connected by USB or WiFi.
+
+### 5. Fill it
+
+1. On the **Library** page, click genres to cycle them between include only (✓), exclude (✕) and no filter.
+2. Right-click a track and choose **Add artist quota** to always include that artist.
+3. On the **Transfer** page:
+   - Choose **Single tracks** or **Whole albums** and set **Max data**.
+   - Click **Preview** to see the picks; **Reroll** for a different set.
+   - Choose Replace or Add for the target folder, then click **Start transfer**.
+
+If a transfer is interrupted, a banner offers to **resume** it the next time the phone is connected.
+
+## How it avoids duplicates
+
+A library track is skipped if a file with the **same name and size** is already in the protected or target folder on the
+phone. If the names differ, it also compares a normalized "artist – title" taken from the phone's folder and file names.
+
+## Explorer right-click menu
+
+After **Settings → Add to Explorer menu**, right-click music files or folders and choose **Send to phone** or **Send album
+to phone**. On Windows 11 these are under **Show more options** (or Shift+right-click). Selecting many files at once sends
+them as a single transfer. Quick sends go to the target folder, skip anything already on the phone, and never overwrite.
+
+The menu points at the exe that registered it. If you move or rebuild the app elsewhere, click **Add** again.
+
+## Running in the background
+
+Closing the window keeps Phone Filler running in the tray, watching your library folders. Right-click the tray icon for
+**Open**, **Rescan library now** or **Quit**. Both background options are in Settings:
+
+- **Watch library folders for changes.** Turn it off for manual-only scanning.
+- **Start with Windows.** Starts at sign-in in the tray, with no window.
+
+A full check also runs at startup, after the PC wakes from sleep, and every 6 hours. If a library drive is disconnected,
+its tracks are kept until it comes back.
+
+## Where data is stored
+
+Everything lives in `%LOCALAPPDATA%\PhoneFiller`:
+
+| File | Contents |
+| --- | --- |
+| `library.db` | The SQLite library index and transfer journal |
+| `settings.json` | Settings, phone folders and profiles |
+| `platform-tools\` | adb, if downloaded through the app |
+| `quicksend.log` | Log of right-click sends |
+
+To experiment without touching your real data, set the `PHONEFILLER_DATA` environment variable to another folder before
+launching.
+
+## Project layout
+
+```
+src/PhoneFiller.Core/          All logic, no UI; unit tested
+  Library/                     Tag reading, incremental scanner, folder watcher, SQLite index
+  Device/                      ADB wire-protocol client, adb.exe helper, protected-folder safety guard
+  Selection/                   Random selection engine, right-click send planning
+  Transfer/                    Journaled, resumable transfer engine
+  Settings/                    JSON settings and profiles
+src/PhoneFiller.App/           WPF app (MVVM): pages, tray icon, Explorer integration
+tests/PhoneFiller.Core.Tests/  xUnit tests, including an in-memory fake phone
+tools/make-icon.ps1            Generates the app icon
+```
+
+Phone Filler talks to the adb server directly over its socket protocol, which gives exact byte-level progress. It uses
+`adb.exe` only to start the server and to pair or connect over WiFi. Each file is copied as `name.partial`, its size is
+checked, and it is then renamed into place, so an interrupted copy never looks like a finished song.
+
+Run the tests with:
+
+```powershell
+dotnet test
+```
+
+## Known limitations
+
+- **Not yet verified on a real phone:**
+  - folder browsing
+  - transfer speed
+  - detecting a disconnect mid-copy
+  - free-space reading
+  - WiFi pairing
+  - whether new songs appear in the phone's music player right away
+
+  Reports are welcome.
+- Windows only.
+- ADB only (no MTP). The phone needs USB debugging turned on.
+- The Explorer entries use the classic context menu, so on Windows 11 they are under "Show more options".

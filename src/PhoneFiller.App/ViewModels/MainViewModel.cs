@@ -289,11 +289,39 @@ public partial class MainViewModel : ObservableObject
                        ?? Devices.FirstOrDefault(d => d.IsReady) ?? Devices.FirstOrDefault();
             if (!Equals(next, SelectedDevice)) SelectedDevice = next;
             else if (SelectedDevice == null) UpdateDeviceStatus();
+            if (!Devices.Any(d => d.IsReady)) _ = TryReconnectWifiAsync();
         }
         finally
         {
             _polling = false;
         }
+    }
+
+    // ------------------------------------------------------------------ WiFi auto-reconnect
+
+    /// <summary>Set by a manual WiFi disconnect, so the phone isn't reconnected straight away; cleared when a phone connects.</summary>
+    public bool AutoReconnectPaused { get; set; }
+
+    private DateTime _lastReconnectTry = DateTime.MinValue;
+    private bool _reconnecting;
+
+    /// <summary>
+    /// With no phone connected, looks for phones used over WiFi before (at their advertised port, or last address) and
+    /// connects. Runs at most every 20 s, only while the window is open (device polling is paused in the tray).
+    /// </summary>
+    private async Task TryReconnectWifiAsync()
+    {
+        if (_reconnecting || AutoReconnectPaused || Cli is not { } cli || Settings.PairedPhones.Count == 0) return;
+        if (DateTime.UtcNow - _lastReconnectTry < TimeSpan.FromSeconds(20)) return;
+        _reconnecting = true;
+        _lastReconnectTry = DateTime.UtcNow;
+        try
+        {
+            if (await new WifiSetup(cli).ReconnectAsync(Settings.PairedPhones, CancellationToken.None) is { Ok: true })
+                await PollDevicesAsync();
+        }
+        catch (Exception) { /* not reachable right now; try again later */ }
+        finally { _reconnecting = false; }
     }
 
     partial void OnSelectedDeviceChanged(DeviceInfo? value) => _ = OnDeviceSelectedAsync(value);
@@ -311,6 +339,15 @@ public partial class MainViewModel : ObservableObject
                 ProtectedFolder = ds.ProtectedFolder;
                 TargetFolder = ds.TargetFolder;
                 DeviceReady = true;
+                AutoReconnectPaused = false;
+                if (d.IsWifi)
+                {
+                    // Remember it so it can be reconnected later (adb names auto-connected phones by service, not ip:port).
+                    var address = d.Serial.Contains(':') && !d.Serial.Contains("._adb") ? d.Serial : null;
+                    Settings.RememberPairedPhone(HardwareId, d.Model, address);
+                    if (address != null) Settings.LastWifiAddress = address;
+                    SaveSettings();
+                }
                 await RefreshFreeSpaceAsync();
                 CheckForUnfinishedJobs();
                 DevicePage.OnDeviceReady();

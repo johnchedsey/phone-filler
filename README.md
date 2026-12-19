@@ -31,7 +31,8 @@ Built for big libraries: it is tested with more than 50,000 tracks in mixed form
   seconds. It runs in the system tray and can start with Windows.
 - **Right-click send.** In File Explorer, "Send to phone" on audio files and "Send album to phone" on folders copy them
   straight to the target folder.
-- **USB or WiFi.** Uses Android's own debugging connection (ADB). WiFi uses Wireless debugging on Android 11 or later.
+- **USB or WiFi.** Uses Android's own debugging connection (ADB). WiFi pairing is a QR-code scan (Android 11+), after
+  which the phone reconnects by itself. A phone on USB can also be switched to WiFi with one click.
 
 ## Requirements
 
@@ -74,11 +75,22 @@ a large library this takes a while; later scans only re-read files whose size or
 3. Plug in the cable. When the phone asks "Allow USB debugging?", tap **Allow** (tick "Always allow from this computer").
 
 **WiFi (Android 11+, PC and phone on the same network)**
-1. In Developer options, turn on **Wireless debugging** and tap it.
-2. Tap **Pair device with pairing code**. On the app's **Phone** page, enter the IP address, port and code shown on the
-   phone, then click **Pair**.
-3. Back in the phone's Wireless debugging screen, note the IP address and port shown at the top (it differs from the
-   pairing port). Enter it under **Connect**, or use **Find phones on this network**.
+
+The **Phone** page walks through it in three steps:
+1. On the phone, turn on **Developer options → Wireless debugging**. The page's "How?" link explains where to find it.
+2. Click **Show pairing QR code**. On the phone, tap **Pair device with QR code** and scan it. That's the whole pairing;
+   there's nothing to type. If the camera won't read the screen, use **Pair with a 6-digit code instead**. Phone Filler
+   finds the phone's address itself, so you only type the code.
+3. Phone Filler connects right after pairing. From then on it reconnects by itself whenever the phone is on the same WiFi
+   with Wireless debugging on, even though the phone picks a new port each time.
+
+Tip: in Developer options, **Quick settings developer tiles → Wireless debugging** adds a tile, so turning it back on is one
+tap. Android switches Wireless debugging off when the phone leaves that WiFi network.
+
+**USB → WiFi shortcut (any Android version)**
+
+With the phone plugged in, click **Switch this phone to WiFi** on the Phone page, then unplug the cable. No pairing is
+needed. It lasts until the phone restarts.
 
 ### 4. Choose the phone folders
 
@@ -168,7 +180,7 @@ dotnet test
   - transfer speed
   - detecting a disconnect mid-copy
   - free-space reading
-  - WiFi pairing
+  - WiFi: QR and code pairing, automatic reconnect, and the USB → WiFi switch
   - whether new songs appear in the phone's music player right away
 
   Reports are welcome.

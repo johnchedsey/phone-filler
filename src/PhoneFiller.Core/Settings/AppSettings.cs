@@ -54,8 +54,20 @@ public sealed class AppSettings
     public List<string> HiddenLibraryColumns { get; set; } = [];
     public Dictionary<string, DeviceSettings> Devices { get; set; } = [];
     public string? LastWifiAddress { get; set; }
+    /// <summary>Phones used over WiFi before; Phone Filler reconnects them by itself when no phone is connected.</summary>
+    public List<PairedPhone> PairedPhones { get; set; } = [];
     public FilterProfile Current { get; set; } = new();
     public List<FilterProfile> Profiles { get; set; } = [];
+
+    /// <summary>Adds or updates a phone in <see cref="PairedPhones"/>. Null values keep what was stored.</summary>
+    public PairedPhone RememberPairedPhone(string id, string? name = null, string? address = null)
+    {
+        var phone = PairedPhones.FirstOrDefault(p => string.Equals(p.Id, id, StringComparison.OrdinalIgnoreCase));
+        if (phone == null) PairedPhones.Add(phone = new PairedPhone { Id = id });
+        if (!string.IsNullOrWhiteSpace(name)) phone.Name = name;
+        if (!string.IsNullOrWhiteSpace(address)) phone.LastAddress = address;
+        return phone;
+    }
 
     public DeviceSettings ForDevice(string hardwareId)
     {

@@ -113,10 +113,24 @@ public partial class QuickSendViewModel : ObservableObject
         Status = "Looking for the phone…";
         var adbPath = AdbLocator.Find(settings.AdbPath);
         if (adbPath == null) return Fail("adb is not installed. Open Phone Filler › Settings and click Download platform-tools.", openApp: true);
-        await new AdbCli(adbPath).EnsureServerAsync(_cts.Token);
+        var cli = new AdbCli(adbPath);
+        await cli.EnsureServerAsync(_cts.Token);
         var adb = new AdbClient();
         var ready = (await adb.ListDevicesAsync(_cts.Token)).Where(d => d.IsReady).ToList();
-        if (ready.Count == 0) return Fail("No phone connected. Plug it in (USB debugging on) or connect over WiFi, then try again.", openApp: true);
+        if (ready.Count == 0 && settings.PairedPhones.Count > 0)
+        {
+            // A phone used over WiFi before may just need reconnecting (its port changes when Wireless debugging restarts).
+            Status = "Looking for your phone on WiFi…";
+            var r = await new WifiSetup(cli).ReconnectAsync(settings.PairedPhones, _cts.Token);
+            Log("wifi reconnect: " + (r?.Message ?? "no paired phone found"));
+            for (var i = 0; i < 5 && r is { Ok: true } && ready.Count == 0; i++)
+            {
+                await Task.Delay(600, _cts.Token); // freshly connected phones are "authorizing" for a moment
+                ready = (await adb.ListDevicesAsync(_cts.Token)).Where(d => d.IsReady).ToList();
+            }
+        }
+        if (ready.Count == 0)
+            return Fail("No phone connected. Plug it in (USB debugging on), or turn on Wireless debugging on a phone set up for WiFi, then try again.", openApp: true);
 
         DeviceInfo? device = null;
         string? hwId = null;

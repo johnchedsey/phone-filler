@@ -90,5 +90,9 @@ public sealed class FakeDeviceClient : IDeviceClient
         return Task.CompletedTask;
     }
 
-    public Task<string> ShellAsync(string serial, string command, CancellationToken ct = default) => Task.FromResult("");
+    /// <summary>Canned shell output: the first key contained in the command wins; anything else returns "".</summary>
+    public Dictionary<string, string> ShellReplies { get; } = [];
+
+    public Task<string> ShellAsync(string serial, string command, CancellationToken ct = default) =>
+        Task.FromResult(ShellReplies.FirstOrDefault(kv => command.Contains(kv.Key)).Value ?? "");
 }

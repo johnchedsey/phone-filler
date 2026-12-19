@@ -84,7 +84,18 @@ dotnet publish src/PhoneFiller.App -c Release -r win-x64 --self-contained -p:Pub
     - `IDeviceClient`: everything that touches the phone.
     - `AdbClient`: **our own** client for the adb server's wire protocol (tcp 5037). It speaks host services, `shell:`,
       and the sync protocol (SEND/DATA/DONE with byte progress, STAT). No third-party adb library is used.
-    - `AdbCli`: runs `adb.exe` for start-server, pair, connect and `mdns services`.
+    - `AdbCli` (behind `IAdbCli`, so tests can fake it): runs `adb.exe` for start-server; `AdbCommands` adds pair,
+      connect, disconnect and `mdns services`. `RunAsync` returns `(-1, "timed out")` on its own timeout instead of throwing.
+    - `WifiSetup`: the WiFi steps, UI-free and tested with `FakeAdbCli`.
+      - **QR pairing**: `PairingQr` builds `WIFI:T:ADB;S:<name>;P:<password>;;`. After the phone scans it, the phone
+        advertises `_adb-tls-pairing._tcp` under that name; then `adb pair <addr> <password>`.
+      - **Code pairing**: looks up the address from mDNS when it is left empty.
+      - `ConnectAfterPairingAsync` waits for adb's own mDNS auto-connect, or connects to `_adb-tls-connect._tcp` itself.
+      - `ReconnectAsync` / `ReconnectTargets`: phones in `AppSettings.PairedPhones`, at their advertised port, else their
+        last address.
+      - `SwitchUsbToWifiAsync`: reads the IP via `ip -f inet addr show wlan0`, then `adb -s <usb> tcpip 5555` + connect.
+      - Phones' mDNS names are `adb-<ro.serialno>-<random>`, and ro.serialno is our hardware id (`WifiNames`).
+      - `AdbOutput` turns adb output into plain-English messages.
     - `AdbLocator`: finds adb (setting → PATH → `%LOCALAPPDATA%\PhoneFiller\platform-tools` → Android SDK), or downloads
       Google's platform-tools zip.
     - `SafeDeviceClient`: decorator that refuses any write, move or delete touching the protected folder or a storage root.
@@ -106,6 +117,12 @@ dotnet publish src/PhoneFiller.App -c Release -r win-x64 --self-contained -p:Pub
 - `src/PhoneFiller.App/`: WPF shell. `MainViewModel` owns the services, the shared genre facets and quotas, device polling
   (every 3 s), and the resume banner. Pages: `Views/LibraryView`, `TransferView`, `DeviceView`, `SettingsView`, each with a
   matching `ViewModels/*ViewModel`.
+  - WiFi auto-reconnect (`MainViewModel.TryReconnectWifiAsync`) runs from device polling when no phone is ready, at most
+    every 20 s and only while the window is open. A manual Disconnect pauses it until a phone connects. Right-click sends
+    (`QuickSendViewModel`) also try a reconnect before reporting "no phone". Any phone that connects over WiFi is added
+    to `PairedPhones`.
+  - The Phone page's WiFi card is three steps (`DeviceView.xaml`): the QR code (QRCoder, MIT), plus expanders for code
+    pairing and manual connect, and a separate "Switch this phone to WiFi" card.
   - `MainViewModel` also owns the `LibraryService`. While the window is hidden, device polling stops and library changes only
     mark the view dirty; it reloads when the window is shown again.
 - **Tray and lifetime** (`App.xaml.cs`, `Tray/TrayIcon.cs`, `SingleInstance.cs`, `StartupRegistration.cs`):
@@ -165,7 +182,8 @@ verify on hardware:**
 - push speed
 - disconnect detection while a push is in flight
 - `stat -f` free-space parsing
-- the WiFi pair/connect flow
+- the WiFi flow: QR pairing (does the phone accept a `phonefiller-…` service name?), code pairing with the address found
+  automatically, auto-connect after pairing, auto-reconnect after Wireless debugging restarts, and USB → WiFi
 - whether `MEDIA_SCANNER_SCAN_FILE` on a directory makes new files appear in the phone's player
 
 Known limit: sync STAT v1 reports sizes as 32-bit, which is fine for audio files.

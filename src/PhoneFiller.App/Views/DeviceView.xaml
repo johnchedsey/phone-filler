@@ -113,41 +113,109 @@
 
                 <Border Style="{StaticResource Card}">
                     <StackPanel>
-                        <TextBlock Text="WiFi (Android 11+)" Style="{StaticResource SectionHeader}" Margin="0,0,0,4"/>
-                        <TextBlock Style="{StaticResource Hint}" FontSize="12" Margin="0,0,0,8">
-                            Phone and PC on the same network. Developer options → <Bold>Wireless debugging</Bold> → on.
-                            First time: tap "Pair device with pairing code" and enter that IP:port and code below.
-                            Then connect using the IP:port shown at the top of the Wireless debugging screen.
+                        <TextBlock Text="WiFi" Style="{StaticResource SectionHeader}" Margin="0,0,0,4"/>
+                        <TextBlock Text="{Binding WifiSummary}" TextWrapping="Wrap" Margin="0,0,0,10"/>
+
+                        <!-- Step 1 -->
+                        <TextBlock Style="{StaticResource StepTitle}" Text="1   Turn on Wireless debugging on the phone"/>
+                        <Expander Header="How?" Margin="18,2,0,10">
+                            <TextBlock Style="{StaticResource Hint}" FontSize="12" Margin="0,4,0,0" TextWrapping="Wrap">
+                                Needs Android 11 or later, on the same WiFi network as this PC.<LineBreak/><LineBreak/>
+                                • First time only: Settings → About phone → tap <Bold>Build number</Bold> 7 times to unlock Developer options.<LineBreak/>
+                                • Settings → System → <Bold>Developer options</Bold> → <Bold>Wireless debugging</Bold> → turn it on, and allow it on this network.
+                                On some phones Developer options sits directly in Settings.<LineBreak/>
+                                • Tip: Developer options → <Bold>Quick settings developer tiles</Bold> → Wireless debugging adds a tile, so turning it on later is one tap.<LineBreak/>
+                                • Android turns Wireless debugging off when the phone leaves this WiFi network. Turn it back on when you're home;
+                                Phone Filler reconnects by itself.
+                            </TextBlock>
+                        </Expander>
+
+                        <!-- Step 2 -->
+                        <TextBlock Style="{StaticResource StepTitle}" Text="2   Pair with this PC (first time only)"/>
+                        <StackPanel Margin="18,4,0,10">
+                            <Button Content="Show pairing QR code" Style="{StaticResource PrimaryButton}" Command="{Binding StartQrPairingCommand}"
+                                    HorizontalAlignment="Left" Visibility="{Binding IsQrPairing, Converter={StaticResource InvBoolToVis}}"/>
+                            <StackPanel Visibility="{Binding IsQrPairing, Converter={StaticResource BoolToVis}}">
+                                <TextBlock TextWrapping="Wrap" Margin="0,0,0,6">
+                                    On the phone, in Wireless debugging, tap <Bold>Pair device with QR code</Bold> and point the camera at this code.
+                                </TextBlock>
+                                <Border BorderBrush="{StaticResource Border}" BorderThickness="1" HorizontalAlignment="Left" Background="White" Padding="4">
+                                    <Image Source="{Binding QrImage}" Width="210" Height="210" RenderOptions.BitmapScalingMode="NearestNeighbor"/>
+                                </Border>
+                                <DockPanel Margin="0,6,0,0">
+                                    <Button DockPanel.Dock="Right" Content="Cancel" Command="{Binding CancelQrPairingCommand}" Margin="6,0,0,0"/>
+                                    <TextBlock Text="{Binding QrStatus}" Foreground="{StaticResource Muted}" VerticalAlignment="Center" TextWrapping="Wrap"/>
+                                </DockPanel>
+                            </StackPanel>
+                            <Expander Header="Pair with a 6-digit code instead" Margin="0,8,0,0">
+                                <StackPanel Margin="0,4,0,0">
+                                    <TextBlock Style="{StaticResource Hint}" FontSize="12" TextWrapping="Wrap" Margin="0,0,0,6">
+                                        On the phone, tap <Bold>Pair device with pairing code</Bold> and type the code here. Phone Filler finds the phone's address itself.
+                                    </TextBlock>
+                                    <StackPanel Orientation="Horizontal">
+                                        <TextBox Text="{Binding PairCode, UpdateSourceTrigger=PropertyChanged}" Width="110" FontSize="15" FontFamily="Consolas"
+                                                 ToolTip="The 6-digit code shown on the phone" Margin="0,0,6,0"/>
+                                        <Button Content="Pair" Command="{Binding PairWithCodeCommand}" Margin="0"/>
+                                    </StackPanel>
+                                    <TextBlock Style="{StaticResource Hint}" FontSize="12" Margin="0,8,0,2"
+                                               Text="Only if it can't find the phone: the IP address &amp; port shown under the code"/>
+                                    <TextBox Text="{Binding PairAddress, UpdateSourceTrigger=PropertyChanged}" ToolTip="e.g. 192.168.1.23:37199"/>
+                                </StackPanel>
+                            </Expander>
+                        </StackPanel>
+
+                        <!-- Step 3 -->
+                        <TextBlock Style="{StaticResource StepTitle}" Text="3   Connect"/>
+                        <StackPanel Margin="18,4,0,0">
+                            <TextBlock Style="{StaticResource Hint}" FontSize="12" TextWrapping="Wrap">
+                                Automatic: right after pairing, and from then on whenever the phone is on this WiFi with Wireless debugging on.
+                            </TextBlock>
+                            <Button Content="Disconnect WiFi" Command="{Binding DisconnectWifiCommand}" HorizontalAlignment="Left" Margin="0,6,0,0"
+                                    Visibility="{Binding IsWifiConnected, Converter={StaticResource BoolToVis}}"/>
+                            <Expander Header="Connect manually" Margin="0,8,0,0">
+                                <StackPanel Margin="0,4,0,0">
+                                    <TextBlock Style="{StaticResource Hint}" FontSize="12" TextWrapping="Wrap" Margin="0,0,0,6">
+                                        For a phone that is already paired: the IP address &amp; port at the top of its Wireless debugging screen.
+                                    </TextBlock>
+                                    <DockPanel>
+                                        <Button DockPanel.Dock="Right" Content="Connect" Command="{Binding ConnectCommand}" Margin="6,0,0,0"/>
+                                        <TextBox Text="{Binding ConnectAddress, UpdateSourceTrigger=PropertyChanged}" ToolTip="e.g. 192.168.1.23:41235"/>
+                                    </DockPanel>
+                                    <Button Content="Find phones on this network" Command="{Binding DiscoverCommand}" HorizontalAlignment="Left" Margin="0,6,0,6"/>
+                                    <ListBox ItemsSource="{Binding Discovered}" DisplayMemberPath="Display" MaxHeight="100" x:Name="DiscoveredList"
+                                             MouseDoubleClick="Discovered_DoubleClick" ToolTip="Double-click to fill in the address"/>
+                                </StackPanel>
+                            </Expander>
+                        </StackPanel>
+
+                        <!-- Result of the last WiFi action -->
+                        <TextBlock x:Name="WifiStatusText" Text="{Binding WifiStatus}" TextWrapping="Wrap" Margin="0,10,0,0">
+                            <TextBlock.Style>
+                                <Style TargetType="TextBlock">
+                                    <Setter Property="Foreground" Value="#1B5E20"/>
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding WifiStatusIsError}" Value="True">
+                                            <Setter Property="Foreground" Value="#B3261E"/>
+                                        </DataTrigger>
+                                        <DataTrigger Binding="{Binding WifiStatus}" Value="">
+                                            <Setter Property="Visibility" Value="Collapsed"/>
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </TextBlock.Style>
                         </TextBlock>
+                    </StackPanel>
+                </Border>
 
-                        <Button Content="Find phones on this network" Command="{Binding DiscoverCommand}" HorizontalAlignment="Left" Margin="0,0,0,6"/>
-                        <ListBox ItemsSource="{Binding Discovered}" DisplayMemberPath="Display" MaxHeight="100" Margin="0,0,0,8" x:Name="DiscoveredList"
-                                 MouseDoubleClick="Discovered_DoubleClick" ToolTip="Double-click to fill in the address"/>
-
-                        <TextBlock Text="Pair" FontWeight="SemiBold"/>
-                        <Grid Margin="0,4,0,8">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*"/>
-                                <ColumnDefinition Width="90"/>
-                                <ColumnDefinition Width="Auto"/>
-                            </Grid.ColumnDefinitions>
-                            <TextBox Text="{Binding PairAddress, UpdateSourceTrigger=PropertyChanged}" ToolTip="Pairing IP:port, e.g. 192.168.1.23:37199" Margin="0,0,6,0"/>
-                            <TextBox Grid.Column="1" Text="{Binding PairCode, UpdateSourceTrigger=PropertyChanged}" ToolTip="6-digit code" Margin="0,0,6,0"/>
-                            <Button Grid.Column="2" Content="Pair" Command="{Binding PairCommand}" Margin="0"/>
-                        </Grid>
-
-                        <TextBlock Text="Connect" FontWeight="SemiBold"/>
-                        <Grid Margin="0,4,0,8">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*"/>
-                                <ColumnDefinition Width="Auto"/>
-                                <ColumnDefinition Width="Auto"/>
-                            </Grid.ColumnDefinitions>
-                            <TextBox Text="{Binding ConnectAddress, UpdateSourceTrigger=PropertyChanged}" ToolTip="IP:port, e.g. 192.168.1.23:41235" Margin="0,0,6,0"/>
-                            <Button Grid.Column="1" Content="Connect" Style="{StaticResource PrimaryButton}" Command="{Binding ConnectCommand}"/>
-                            <Button Grid.Column="2" Content="Disconnect" Command="{Binding DisconnectWifiCommand}" Margin="0"/>
-                        </Grid>
-                        <TextBlock Text="{Binding WifiOutput}" TextWrapping="Wrap" FontFamily="Consolas" FontSize="11.5"/>
+                <Border Style="{StaticResource Card}">
+                    <StackPanel>
+                        <TextBlock Text="Plugged in by USB? Switch to WiFi" Style="{StaticResource SectionHeader}" Margin="0,0,0,4"/>
+                        <TextBlock Style="{StaticResource Hint}" FontSize="12" TextWrapping="Wrap" Margin="0,0,0,8">
+                            One click moves the connected phone to WiFi, without pairing and on any Android version, so you can unplug the cable.
+                            It lasts until the phone restarts. The phone must be on the same WiFi as this PC.
+                        </TextBlock>
+                        <Button Content="Switch this phone to WiFi" Command="{Binding SwitchToWifiCommand}" HorizontalAlignment="Left"
+                                IsEnabled="{Binding CanSwitchToWifi}"/>
                     </StackPanel>
                 </Border>
             </StackPanel>

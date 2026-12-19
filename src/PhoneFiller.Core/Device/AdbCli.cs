@@ -3,8 +3,14 @@ using System.IO.Compression;
 
 namespace PhoneFiller.Core.Device;
 
+/// <summary>Runs adb.exe commands. An interface so the WiFi setup logic can be tested without a phone.</summary>
+public interface IAdbCli
+{
+    Task<(int ExitCode, string Output)> RunAsync(string arguments, CancellationToken ct = default, TimeSpan? timeout = null);
+}
+
 /// <summary>Runs adb.exe for things the wire protocol does not cover: server start, WiFi pair/connect, mDNS.</summary>
-public sealed class AdbCli(string adbPath)
+public sealed class AdbCli(string adbPath) : IAdbCli
 {
     public string AdbPath { get; } = adbPath;
 
@@ -29,36 +35,36 @@ public sealed class AdbCli(string adbPath)
         catch (OperationCanceledException)
         {
             try { p.Kill(entireProcessTree: true); } catch { /* already gone */ }
-            throw;
+            if (ct.IsCancellationRequested) throw;
+            return (-1, "timed out");
         }
         return (p.ExitCode, ((await stdout) + (await stderr)).Trim());
     }
 
     // start-server returns once the server is up; the server keeps running in the background.
-    public Task EnsureServerAsync(CancellationToken ct = default) => RunAsync("start-server", ct, TimeSpan.FromSeconds(20));
-
-    /// <summary>Android 11+ Wireless debugging: pair once with the 6-digit code shown on the phone.</summary>
-    public Task<(int ExitCode, string Output)> PairAsync(string hostPort, string code, CancellationToken ct = default) =>
-        RunAsync($"pair {hostPort} {code}", ct);
-
-    public Task<(int ExitCode, string Output)> ConnectAsync(string hostPort, CancellationToken ct = default) =>
-        RunAsync($"connect {hostPort}", ct);
-
-    public Task<(int ExitCode, string Output)> DisconnectAsync(string hostPort, CancellationToken ct = default) =>
-        RunAsync($"disconnect {hostPort}", ct);
-
-    /// <summary>Lists phones advertising Wireless debugging on the LAN. Returns (name, service, host:port).</summary>
-    public async Task<IReadOnlyList<(string Name, string Service, string Address)>> MdnsServicesAsync(CancellationToken ct = default)
+    public async Task EnsureServerAsync(CancellationToken ct = default)
     {
-        var (_, output) = await RunAsync("mdns services", ct);
-        var list = new List<(string, string, string)>();
-        foreach (var line in output.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
-        {
-            var p = line.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
-            if (p.Length >= 3 && p[1].StartsWith("_adb")) list.Add((p[0], p[1], p[2]));
-        }
-        return list;
+        var (code, output) = await RunAsync("start-server", ct, TimeSpan.FromSeconds(20));
+        if (code == -1 && output == "timed out") throw new DeviceException("adb start-server timed out");
     }
+}
+
+/// <summary>adb.exe commands used for WiFi (Android 11+ Wireless debugging, and USB → WiFi).</summary>
+public static class AdbCommands
+{
+    /// <summary>Pair once with the code shown on the phone (6 digits, or the password from our QR code).</summary>
+    public static Task<(int ExitCode, string Output)> PairAsync(this IAdbCli cli, string hostPort, string code, CancellationToken ct = default) =>
+        cli.RunAsync($"pair {hostPort} {code}", ct, TimeSpan.FromSeconds(30));
+
+    public static Task<(int ExitCode, string Output)> ConnectAsync(this IAdbCli cli, string hostPort, CancellationToken ct = default) =>
+        cli.RunAsync($"connect {hostPort}", ct, TimeSpan.FromSeconds(15));
+
+    public static Task<(int ExitCode, string Output)> DisconnectAsync(this IAdbCli cli, string hostPort, CancellationToken ct = default) =>
+        cli.RunAsync($"disconnect {hostPort}", ct);
+
+    /// <summary>Phones advertising Wireless debugging (pairing or connect) on the local network.</summary>
+    public static async Task<IReadOnlyList<MdnsService>> MdnsServicesAsync(this IAdbCli cli, CancellationToken ct = default) =>
+        MdnsService.ParseList((await cli.RunAsync("mdns services", ct, TimeSpan.FromSeconds(10))).Output);
 }
 
 public static class AdbLocator

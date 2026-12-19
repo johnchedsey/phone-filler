@@ -11,6 +11,7 @@ public partial class MainWindow : Window
     public MainWindow(MainViewModel vm)
     {
         InitializeComponent();
+        Title = $"Phone Filler v{Core.AppVersion.Current}";
         _vm = vm;
         DataContext = _vm;
     }

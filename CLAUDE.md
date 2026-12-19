@@ -32,6 +32,19 @@ Windows desktop app that indexes a large PC music library (50k+ tracks, mixed fo
   Changes are reported only by a quiet status line on the Library page ("Auto-updated 2 min ago: +14 added, −3 removed"),
   with no pop-ups.
 
+## Versioning
+`<Version>` in `Directory.Build.props` is the single source of truth (semver, `MAJOR.MINOR.PATCH`). Every project inherits
+it. `Core/AppVersion.Current` reads it at runtime for the title bar and the Settings page, and it becomes the exe's
+file/product version.
+- **Every commit that changes anything under `src/` must bump it in the same commit.**
+  - PATCH: fixes and tweaks.
+  - MINOR: new features or settings (resets PATCH).
+  - MAJOR: only for breaking `settings.json` or database format changes; it stays 0 until 1.0.
+  - Docs-only and tests-only commits don't bump.
+- `.githooks/pre-commit` enforces this and `.githooks/post-commit` tags the commit `vX.Y.Z`. This needs
+  `git config core.hooksPath .githooks`; `push.followTags` pushes the tags.
+- Commit subjects end with the version, e.g. `Add tray icon (v0.2.0)`, as in the user's other projects.
+
 ## Commands
 ```
 dotnet build                                   # whole solution

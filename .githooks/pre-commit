@@ -1,0 +1,25 @@
+#!/bin/sh
+# Refuse a commit that changes app code (anything under src/) without bumping <Version> in
+# Directory.Build.props, or that sets a version that is not higher than the last commit's.
+# Enable once per clone:  git config core.hooksPath .githooks
+
+get_version() { tr -d '\r' | sed -n 's:.*<Version>\(.*\)</Version>.*:\1:p' | head -n1; }
+
+changed=$(git diff --cached --name-only --diff-filter=ACMRD)
+code=$(printf '%s\n' "$changed" | grep -E '^src/')
+[ -z "$code" ] && exit 0
+
+new=$(git show :Directory.Build.props 2>/dev/null | get_version)
+old=$(git show HEAD:Directory.Build.props 2>/dev/null | get_version)
+
+if [ -z "$new" ]; then
+    echo "pre-commit: app code changed but Directory.Build.props has no <Version> staged." >&2
+    exit 1
+fi
+if [ -n "$old" ] && { [ "$new" = "$old" ] || [ "$(printf '%s\n%s\n' "$old" "$new" | sort -V | tail -n1)" != "$new" ]; }; then
+    echo "pre-commit: app code changed but the version is still $old (staged: $new)." >&2
+    echo "  Bump <Version> in Directory.Build.props: PATCH for fixes, MINOR for features." >&2
+    echo "  (git commit --no-verify skips this check.)" >&2
+    exit 1
+fi
+exit 0

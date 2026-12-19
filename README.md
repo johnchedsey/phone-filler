@@ -175,6 +175,26 @@ dotnet test
 - ADB only (no MTP). The phone needs USB debugging turned on.
 - The Explorer entries use the classic context menu, so on Windows 11 they are under "Show more options".
 
+## Versioning
+
+Phone Filler uses [semantic versioning](https://semver.org/), `MAJOR.MINOR.PATCH`, kept in one place: `<Version>` in
+`Directory.Build.props`. The app shows it in its title bar and on the Settings page, and it is in the exe's file properties.
+
+- **PATCH** (0.1.0 → 0.1.1): bug fixes and small tweaks that add nothing new
+- **MINOR** (0.1.1 → 0.2.0): new features or settings; PATCH goes back to 0
+- **MAJOR** (0.x → 1.0.0): changes that break existing `settings.json` or library database files. It stays at 0 until the
+  app is considered stable.
+
+Every commit that changes app code (anything under `src/`) bumps the version, and each new version is tagged `vX.Y.Z`. Two
+git hooks in `.githooks/` do the checking and tagging; turn them on once per clone:
+
+```bash
+git config core.hooksPath .githooks   # pre-commit: refuse code changes without a version bump
+git config push.followTags true       # post-commit tags vX.Y.Z; this pushes the tags too
+```
+
+Docs-only and test-only commits don't need a bump.
+
 ## License
 
 [MIT](LICENSE)

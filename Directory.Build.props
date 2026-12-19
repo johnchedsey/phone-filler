@@ -1,0 +1,20 @@
+<Project>
+  <!--
+    Phone Filler version: the single source of truth, inherited by every project. It is shown in the title bar and
+    Settings, and written into the exe's file properties.
+
+    Semantic versioning, MAJOR.MINOR.PATCH (see "Versioning" in README.md):
+      * PATCH - bug fixes and small tweaks that add nothing new
+      * MINOR - new features or settings (PATCH resets to 0)
+      * MAJOR - breaking changes to settings.json or the library database (stays 0 until 1.0)
+
+    Bump it in every commit that changes the app (anything under src/); the git hooks in .githooks/ enforce that and
+    tag each new version as vX.Y.Z.
+  -->
+  <PropertyGroup>
+    <Version>0.1.0</Version>
+    <Product>Phone Filler</Product>
+    <!-- Keep InformationalVersion as plain X.Y.Z (the SDK would append "+<commit hash>"). -->
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+  </PropertyGroup>
+</Project>

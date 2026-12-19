@@ -28,6 +28,7 @@ public partial class SettingsViewModel : ObservableObject
 
     public ObservableCollection<string> LibraryRoots { get; } = [];
     public string DataDir => AppPaths.DataDir;
+    public string VersionText => $"Phone Filler v{AppVersion.Current}";
 
     [ObservableProperty] private string? _selectedRoot;
     [ObservableProperty] private string _extensions;

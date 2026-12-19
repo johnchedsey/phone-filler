@@ -79,6 +79,7 @@
                 <Run Text="Data folder (library index, settings, transfer journal):"/>
                 <Run Text="{Binding DataDir, Mode=OneWay}" FontFamily="Consolas"/>
             </TextBlock>
+            <TextBlock Style="{StaticResource Hint}" Margin="4,4,4,0" Text="{Binding VersionText, Mode=OneWay}"/>
         </StackPanel>
     </ScrollViewer>
 </UserControl>

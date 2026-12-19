@@ -24,6 +24,9 @@ Built for big libraries: it is tested with more than 50,000 tracks in mixed form
   in one. A protected folder can sit inside the target folder (for example target `Music`, protected `Music/!Music`).
 - **Target folder.** Random picks go here. Each run asks whether to **Replace** what's there (after a confirmation) or
   **Add** to it, skipping duplicates.
+- **Send hand-picked tracks.** In the Library, select one or more tracks, right-click and choose **Send to phone** (or
+  **Send N tracks to phone**). They're added to the target folder of the connected phone; tracks already on it are
+  skipped, and nothing is replaced or deleted. Progress shows under the library.
 - **Progress and resume.** Each transfer is saved to disk before any file is sent. If the cable is pulled or the PC
   sleeps, it picks up where it stopped.
 - **Fast library view.** Sort, search and group 50k+ tracks. Browse by artist and album, and see per-genre counts. Choose

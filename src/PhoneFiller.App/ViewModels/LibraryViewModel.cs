@@ -42,6 +42,8 @@ public partial class LibraryViewModel : ObservableObject
 
     /// <summary>Grid columns the user hid (keys are the columns' sort fields); the view applies them.</summary>
     public IReadOnlyCollection<string> HiddenColumns => _main.Settings.HiddenLibraryColumns;
+    /// <summary>For the "Send to phone" progress strip under the grid.</summary>
+    public TransferViewModel Transfer => _main.Transfer;
 
     public void SaveHiddenColumns(IEnumerable<string> keys)
     {
@@ -284,6 +286,11 @@ public partial class LibraryViewModel : ObservableObject
         _main.AddQuota(t.Artist.Length > 0 ? t.Artist : t.EffectiveAlbumArtist);
         _main.Transfer.Notify($"Added artist quota: {t.Artist} × 5 (edit it on the Transfer page).");
     }
+
+    /// <summary>Right-click → Send to phone: the selected tracks go to the target folder (Add only, duplicates skipped).</summary>
+    [RelayCommand]
+    private Task SendToPhoneAsync(System.Collections.IList? selected) =>
+        selected == null ? Task.CompletedTask : _main.Transfer.SendTracksAsync(selected.OfType<Track>().ToList());
 
     [RelayCommand]
     private void ExcludeGenre(Track? t)

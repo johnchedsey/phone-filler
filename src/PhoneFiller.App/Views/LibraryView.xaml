@@ -129,6 +129,34 @@
             </StackPanel>
 
             <StackPanel DockPanel.Dock="Bottom" Margin="0,6,0,0">
+                <!-- Library "Send to phone" (and any other transfer): progress, then the result -->
+                <Border Background="#EEF2FF" CornerRadius="4" Padding="8,5" Margin="0,0,0,6"
+                        Visibility="{Binding Transfer.IsRunning, Converter={StaticResource BoolToVis}}">
+                    <DockPanel>
+                        <Button DockPanel.Dock="Right" Content="Cancel" Command="{Binding Transfer.CancelCommand}" Margin="8,0,0,0"/>
+                        <TextBlock DockPanel.Dock="Top" TextTrimming="CharacterEllipsis">
+                            <Run Text="📱 Sending to phone:" FontWeight="SemiBold"/>
+                            <Run Text="{Binding Transfer.ProgressText, Mode=OneWay}"/>
+                            <Run Text="   " /><Run Text="{Binding Transfer.SpeedText, Mode=OneWay}" Foreground="{StaticResource Muted}"/>
+                        </TextBlock>
+                        <ProgressBar Height="6" Margin="0,4,0,0" Value="{Binding Transfer.OverallPercent, Mode=OneWay}" Maximum="100"/>
+                    </DockPanel>
+                </Border>
+                <TextBlock Text="{Binding Transfer.SendStatus}" Margin="0,0,0,4" TextWrapping="Wrap">
+                    <TextBlock.Style>
+                        <Style TargetType="TextBlock">
+                            <Setter Property="Foreground" Value="#15803D"/>
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding Transfer.SendStatus}" Value="">
+                                    <Setter Property="Visibility" Value="Collapsed"/>
+                                </DataTrigger>
+                                <DataTrigger Binding="{Binding Transfer.IsRunning}" Value="True">
+                                    <Setter Property="Visibility" Value="Collapsed"/>
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </TextBlock.Style>
+                </TextBlock>
                 <DockPanel>
                     <TextBlock DockPanel.Dock="Right" Text="{Binding ScanText}" Foreground="{StaticResource Muted}"/>
                     <TextBlock Text="{Binding Status}"/>
@@ -160,6 +188,11 @@
                 </DataGrid.GroupStyle>
                 <DataGrid.ContextMenu>
                     <ContextMenu>
+                        <!-- Header and enabled state are set in Grid_ContextMenuOpening (track count, phone state). -->
+                        <MenuItem x:Name="SendMenuItem" Header="Send to phone" FontWeight="SemiBold"
+                                  Command="{Binding PlacementTarget.DataContext.SendToPhoneCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
+                                  CommandParameter="{Binding PlacementTarget.SelectedItems, RelativeSource={RelativeSource AncestorType=ContextMenu}}"/>
+                        <Separator/>
                         <MenuItem Header="Add artist quota (5 tracks)"
                                   Command="{Binding PlacementTarget.DataContext.AddQuotaCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
                                   CommandParameter="{Binding PlacementTarget.SelectedItem, RelativeSource={RelativeSource AncestorType=ContextMenu}}"/>

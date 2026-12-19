@@ -55,6 +55,9 @@ public partial class TransferViewModel : ObservableObject
     [ObservableProperty] private string _progressText = "";
     [ObservableProperty] private string _currentFileText = "";
     [ObservableProperty] private string _speedText = "";
+    /// <summary>Result of the last Library "Send to phone", shown under the Library grid.</summary>
+    [ObservableProperty] private string _sendStatus = "";
+    [ObservableProperty] private bool _isPreparingSend;
 
     [ObservableProperty] private string _profileName = "";
     [ObservableProperty] private FilterProfile? _selectedProfile;
@@ -228,9 +231,98 @@ public partial class TransferViewModel : ObservableObject
         return text + "Continue?";
     }
 
-    public async Task RunJobAsync(long jobId)
+    // ------------------------------------------------------------------ Library right-click send (Add only)
+
+    /// <summary>Why the Library's "Send to phone" can't run right now, or null if it can.</summary>
+    public string? SendBlockedReason =>
+        IsRunning || IsPreparingSend ? "a transfer is running" :
+        !_main.DeviceReady || _main.HardwareId == null ? "no phone connected" :
+        string.IsNullOrWhiteSpace(_main.TargetFolder) ? "set a target folder on the Phone page" : null;
+
+    /// <summary>
+    /// Sends hand-picked library tracks to the target folder, always in Add mode: tracks already in a protected folder or
+    /// the target are skipped, and nothing on the phone is overwritten or deleted. Journaled, so it can be resumed.
+    /// </summary>
+    public async Task SendTracksAsync(IReadOnlyList<Core.Library.Track> tracks)
     {
-        if (IsRunning || _main.SelectedDevice is not { IsReady: true } d) return;
+        if (tracks.Count == 0) return;
+        if (SendBlockedReason is { } why) { MessageBox.Show($"Can't send to the phone: {why}.", "Send to phone"); return; }
+        if (AppSettings.ValidateFolders(_main.TargetFolder, _main.ProtectedFolders) is { } err)
+        {
+            MessageBox.Show(err + "\n\nChoose the folders on the Phone page.", "Send to phone");
+            return;
+        }
+        var d = _main.SelectedDevice!;
+        var target = _main.TargetFolder!;
+        IsPreparingSend = true;
+        SendStatus = "Checking what's already on the phone…";
+        long jobId;
+        QuickSendPlan plan;
+        try
+        {
+            var (prot, existing) = await DeviceIndex.LoadAsync(_main.Device, d.Serial, target, _main.ProtectedFolders);
+            plan = await Task.Run(() => Core.Selection.QuickSend.Plan(tracks, target, prot, existing));
+            var skipped = plan.Skipped.Count;
+            if (plan.Items.Count == 0)
+            {
+                SendStatus = tracks.Count == 1 ? "That track is already on the phone." : $"All {tracks.Count:N0} tracks are already on the phone.";
+                AddLog("Send from Library: " + SendStatus);
+                return;
+            }
+            await _main.RefreshFreeSpaceAsync();
+            var available = _main.FreeBytes - (long)(_main.Settings.ReserveGb * (1L << 30));
+            if (plan.TotalBytes > available)
+            {
+                SendStatus = "";
+                MessageBox.Show($"Not enough space: {plan.Items.Count:N0} tracks need {Fmt.Bytes(plan.TotalBytes)}, and the phone has " +
+                                $"{Fmt.Bytes(Math.Max(0, available))} available (keeping {_main.Settings.ReserveGb:0.#} GB free).", "Send to phone");
+                return;
+            }
+            if (plan.Items.Count > 100 && MessageBox.Show(
+                    $"Send {plan.Items.Count:N0} tracks ({Fmt.Bytes(plan.TotalBytes)}) to\n\n{target}\n\non {d.Model}?" +
+                    (skipped > 0 ? $"\n\n{skipped:N0} more are already on the phone and will be skipped." : ""),
+                    "Send to phone", MessageBoxButton.OKCancel, MessageBoxImage.Question) != MessageBoxResult.OK)
+            {
+                SendStatus = "";
+                return;
+            }
+            jobId = _main.Journal.CreateJob(_main.HardwareId!, target, clearTarget: false, seed: 0, plan.Items);
+            AddLog($"Send from Library: {plan.Items.Count:N0} track(s), {Fmt.Bytes(plan.TotalBytes)} → {target}" +
+                   (skipped > 0 ? $" ({skipped:N0} already on the phone, skipped)" : ""));
+        }
+        catch (Exception ex)
+        {
+            SendStatus = "Send failed: " + ex.Message;
+            return;
+        }
+        finally
+        {
+            IsPreparingSend = false;
+        }
+
+        InvalidatePlan(); // a preview made before this send doesn't know about the new files
+        var outcome = await RunJobAsync(jobId, resetTargetChoice: false);
+        var skippedText = plan.Skipped.Count > 0 ? $" ({plan.Skipped.Count:N0} already there, skipped)" : "";
+        SendStatus = outcome?.Status switch
+        {
+            JobStatus.Completed when outcome.Failed == 0 =>
+                $"✓ Sent {plan.Items.Count:N0} track{(plan.Items.Count == 1 ? "" : "s")} to {d.Model}{skippedText}.",
+            JobStatus.Completed => $"Sent {outcome.Done:N0}, {outcome.Failed:N0} failed (see the Transfer page log){skippedText}.",
+            null => "",
+            _ => "Send interrupted: " + (outcome.Message ?? outcome.Status.ToString()) + " It can be resumed from the banner.",
+        };
+    }
+
+    partial void OnIsRunningChanged(bool value) => OnPropertyChanged(nameof(SendBlockedReason));
+    partial void OnIsPreparingSendChanged(bool value) => OnPropertyChanged(nameof(SendBlockedReason));
+
+    // ------------------------------------------------------------------ run a journaled job
+
+    /// <param name="resetTargetChoice">Clear the Replace/Add choice after success ("ask every run"). Library sends
+    /// don't use that choice, so they leave it alone.</param>
+    public async Task<TransferOutcome?> RunJobAsync(long jobId, bool resetTargetChoice = true)
+    {
+        if (IsRunning || _main.SelectedDevice is not { IsReady: true } d) return null;
         IsRunning = true;
         _main.ResumeJob = null;
         _pause.Resume();
@@ -251,9 +343,10 @@ public partial class TransferViewModel : ObservableObject
                 : "";
         });
 
+        TransferOutcome? outcome = null;
         try
         {
-            var outcome = await Engine.RunAsync(jobId, d.Serial, progress, _pause, _cts.Token);
+            outcome = await Engine.RunAsync(jobId, d.Serial, progress, _pause, _cts.Token);
             AddLog(outcome.Message ?? outcome.Status.ToString());
             if (outcome.Status == JobStatus.Completed)
             {
@@ -267,8 +360,11 @@ public partial class TransferViewModel : ObservableObject
                     catch (Exception ex) { AddLog("Media scan request failed: " + ex.Message); }
                 }
                 // "Ask each run": clear the Replace/Add choice for next time.
-                ReplaceMode = false;
-                AddMode = false;
+                if (resetTargetChoice)
+                {
+                    ReplaceMode = false;
+                    AddMode = false;
+                }
                 CurrentFileText = "Done.";
             }
             else
@@ -283,6 +379,7 @@ public partial class TransferViewModel : ObservableObject
             await _main.RefreshFreeSpaceAsync();
             _main.CheckForUnfinishedJobs();
         }
+        return outcome;
     }
 
     [RelayCommand]

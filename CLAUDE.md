@@ -172,6 +172,11 @@ dotnet publish src/PhoneFiller.App -c Release -r win-x64 --self-contained -p:Pub
 
 ## Conventions
 - Use async I/O and never block the UI thread. Heavy work (tag scan, planning) runs via `Task.Run`.
+- Library right-click **Send to phone** (`TransferViewModel.SendTracksAsync`): **Add only**, never Replace. It plans with
+  `QuickSend.Plan` (skips tracks in a protected folder or the target, never overwrites), journals the job and runs it through
+  `RunJobAsync(resetTargetChoice: false)`, so the Transfer page's Replace/Add choice is left alone. The menu label shows
+  the selection count and, when greyed out, why (`SendBlockedReason`); it's set in `LibraryView.Grid_ContextMenuOpening`.
+  Progress and the result show in a strip under the grid. More than 100 tracks asks for confirmation first.
 - Library grid with 50k+ rows:
   - Sorting is done in the VM with LINQ (`LibraryView.Grid_Sorting` sets `e.Handled`); WPF's own sorting is too slow.
   - Row virtualization stays on.

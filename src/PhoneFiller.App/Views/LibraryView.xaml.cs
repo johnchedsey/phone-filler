@@ -125,6 +125,19 @@ public partial class LibraryView : UserControl
             menu.IsOpen = true;
             return;
         }
+        UpdateSendMenuItem();
+    }
+
+    /// <summary>"Send to phone" / "Send 12 tracks to phone", greyed out with the reason when it can't run.</summary>
+    private void UpdateSendMenuItem()
+    {
+        if (Vm == null) return;
+        var n = TrackGrid.SelectedItems.Count;
+        var label = n <= 1 ? "Send to phone" : $"Send {n:N0} tracks to phone";
+        var why = n == 0 ? "select tracks first" : Vm.Transfer.SendBlockedReason;
+        SendMenuItem.Header = why == null ? label : $"{label}  ({why})";
+        SendMenuItem.IsEnabled = why == null;
+        SendMenuItem.ToolTip = "Adds to the target folder. Tracks already on the phone are skipped; nothing is replaced or deleted.";
     }
 
     private static DependencyObject? ParentOf(DependencyObject d) =>

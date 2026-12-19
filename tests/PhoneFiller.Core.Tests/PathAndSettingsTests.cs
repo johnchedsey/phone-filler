@@ -1,0 +1,119 @@
+using PhoneFiller.Core.Device;
+using PhoneFiller.Core.Library;
+using PhoneFiller.Core.Settings;
+using PhoneFiller.Core.Storage;
+
+namespace PhoneFiller.Core.Tests;
+
+public class PathAndSettingsTests
+{
+    [Theory]
+    [InlineData("AC/DC", "AC_DC")]
+    [InlineData("What?: \"Live\" <1999>|", "What__ _Live_ _1999__")]
+    [InlineData("  trailing dots... ", "trailing dots")]
+    [InlineData("", "_")]
+    [InlineData("..", "_")]
+    public void Sanitize_segment(string input, string expected) =>
+        Assert.Equal(expected, RemotePath.SanitizeSegment(input));
+
+    [Fact]
+    public void Sanitize_truncates_long_names_but_keeps_extension()
+    {
+        var s = RemotePath.SanitizeSegment(new string('x', 300) + ".flac");
+        Assert.True(s.Length <= 120);
+        Assert.EndsWith(".flac", s);
+    }
+
+    [Theory]
+    [InlineData("/sdcard/Music", "/storage/emulated/0/Music")]
+    [InlineData("/storage/self/primary/Music/", "/storage/emulated/0/Music")]
+    [InlineData("\\storage\\emulated\\0\\\\x", "/storage/emulated/0/x")]
+    public void Normalize_maps_aliases(string input, string expected) =>
+        Assert.Equal(expected, RemotePath.Normalize(input));
+
+    [Fact]
+    public void Overlap_detection()
+    {
+        Assert.True(RemotePath.Overlaps("/sdcard/Music", "/storage/emulated/0/Music/Keep"));
+        Assert.True(RemotePath.Overlaps("/storage/emulated/0/music/keep", "/sdcard/Music/Keep"));
+        Assert.False(RemotePath.Overlaps("/sdcard/Music/Random", "/sdcard/Music/Keep"));
+        Assert.False(RemotePath.Overlaps("/sdcard/Music/Keeper", "/sdcard/Music/Keep"));
+    }
+
+    [Fact]
+    public void Settings_refuse_overlapping_or_root_folders()
+    {
+        Assert.Null(AppSettings.ValidateFolders("/sdcard/Music/Random", "/sdcard/Music/Keep"));
+        Assert.NotNull(AppSettings.ValidateFolders("/sdcard/Music", "/sdcard/Music/Keep"));
+        Assert.NotNull(AppSettings.ValidateFolders("/sdcard/Music/Keep/sub", "/sdcard/Music/Keep"));
+        Assert.NotNull(AppSettings.ValidateFolders("/sdcard", null));
+        Assert.NotNull(AppSettings.ValidateFolders("", null));
+    }
+
+    [Fact]
+    public void Settings_round_trip()
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"pf-settings-{Guid.NewGuid():N}.json");
+        var s = new AppSettings { LibraryRoots = [@"D:\Music"], ReserveGb = 2 };
+        s.Current.Quotas.Add(new("Radiohead", 5));
+        s.ForDevice("HW1").TargetFolder = "/sdcard/Music/Random";
+        SettingsStore.Save(s, path);
+        var back = SettingsStore.Load(path);
+        File.Delete(path);
+        Assert.Equal(@"D:\Music", back.LibraryRoots.Single());
+        Assert.Equal("Radiohead", back.Current.Quotas.Single().Artist);
+        Assert.Equal("/sdcard/Music/Random", back.Devices["HW1"].TargetFolder);
+    }
+
+    [Theory]
+    [InlineData("01 - Title", "Title")]
+    [InlineData("1-03 Title", "Title")]
+    [InlineData("03. Title", "Title")]
+    [InlineData("03_Title", "Title")]
+    [InlineData("1999", "1999")]
+    [InlineData("Title", "Title")]
+    public void Strip_track_number(string stem, string expected) =>
+        Assert.Equal(expected, PathTags.StripTrackNumber(stem));
+
+    [Fact]
+    public void Genre_split_and_keys()
+    {
+        Assert.Equal(["Rock", "Pop"], GenreUtil.Split("Rock; Pop;rock").ToArray());
+        Assert.Equal(["r&b", "soul"], GenreUtil.Keys("R&B/Soul"));
+        Assert.Equal([GenreUtil.NoGenreKey], GenreUtil.Keys("  "));
+    }
+
+    [Fact]
+    public async Task Library_db_round_trip_and_scanner_on_untaggable_files()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "pf-lib-" + Guid.NewGuid().ToString("N"));
+        var albumDir = Path.Combine(dir, "Some Artist", "Some Album");
+        Directory.CreateDirectory(albumDir);
+        File.WriteAllBytes(Path.Combine(albumDir, "01 - First Song.mp3"), new byte[1234]); // not a real mp3: falls back to path
+        File.WriteAllBytes(Path.Combine(albumDir, "cover.jpg"), new byte[10]);
+        try
+        {
+            var lib = new LibraryDb(new Database(Path.Combine(dir, "lib.db")));
+            var result = await new LibraryScanner(lib).ScanAsync([dir], ["mp3"], null, CancellationToken.None);
+            Assert.Equal(1, result.FilesSeen);
+            var t = lib.LoadAll().Single();
+            Assert.Equal("Some Artist", t.Artist);
+            Assert.Equal("Some Album", t.Album);
+            Assert.Equal("First Song", t.Title);
+            Assert.Equal(1234, t.Size);
+
+            var again = await new LibraryScanner(lib).ScanAsync([dir], ["mp3"], null, CancellationToken.None);
+            Assert.Equal(0, again.Added + again.Updated); // incremental: nothing changed
+
+            File.Delete(Path.Combine(albumDir, "01 - First Song.mp3"));
+            var removed = await new LibraryScanner(lib).ScanAsync([dir], ["mp3"], null, CancellationToken.None);
+            Assert.Equal(1, removed.Removed);
+            Assert.Empty(lib.LoadAll());
+        }
+        finally
+        {
+            Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+            try { Directory.Delete(dir, true); } catch { /* temp */ }
+        }
+    }
+}

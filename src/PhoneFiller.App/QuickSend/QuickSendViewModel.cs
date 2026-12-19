@@ -1,0 +1,226 @@
+using System.Diagnostics;
+using System.Windows;
+using System.Windows.Threading;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using PhoneFiller.Core;
+using PhoneFiller.Core.Device;
+using PhoneFiller.Core.Library;
+using PhoneFiller.Core.Settings;
+using PhoneFiller.Core.Storage;
+using PhoneFiller.Core.Transfer;
+
+namespace PhoneFiller.App.QuickSend;
+
+/// <summary>Drives the small "Send to phone" window opened from the Explorer context menu.</summary>
+public partial class QuickSendViewModel : ObservableObject
+{
+    private static readonly TimeSpan QuietPeriod = TimeSpan.FromMilliseconds(800);
+
+    private readonly List<string> _pending = [];
+    private readonly object _lock = new();
+    private DateTime _lastReceived = DateTime.UtcNow;
+    private readonly CancellationTokenSource _cts = new();
+    private readonly string _logFile = Path.Combine(AppPaths.DataDir, "quicksend.log");
+
+    [ObservableProperty] private string _title = "Send to phone";
+    [ObservableProperty] private string _status = "Collecting selected files…";
+    [ObservableProperty] private string _detail = "";
+    [ObservableProperty] private double _percent;
+    [ObservableProperty] private bool _isIndeterminate = true;
+    [ObservableProperty] private bool _isWorking = true;
+    [ObservableProperty] private bool _isError;
+    [ObservableProperty] private bool _showOpenApp;
+
+    public event Action? RequestClose;
+
+    public QuickSendViewModel(IEnumerable<string> initialPaths, QuickSendIpc? ipc)
+    {
+        Add(initialPaths);
+        if (ipc != null) ipc.PathReceived += p => Add([p]);
+    }
+
+    private void Add(IEnumerable<string> paths)
+    {
+        lock (_lock)
+        {
+            foreach (var p in paths) { _pending.Add(p); Log("received " + p); }
+            _lastReceived = DateTime.UtcNow;
+        }
+    }
+
+    private List<string> TakePending()
+    {
+        lock (_lock)
+        {
+            var list = _pending.ToList();
+            _pending.Clear();
+            return list;
+        }
+    }
+
+    private void Log(string msg)
+    {
+        try { File.AppendAllText(_logFile, $"{DateTime.Now:yyyy-MM-dd HH:mm:ss.fff} [{Environment.ProcessId}] {msg}{Environment.NewLine}"); }
+        catch (IOException) { /* diagnostics only */ }
+    }
+
+    public async Task RunAsync()
+    {
+        try
+        {
+            // Explorer starts the other processes over a few hundred ms; wait until they've all reported in.
+            while (DateTime.UtcNow - _lastReceived < QuietPeriod)
+                await Task.Delay(100);
+
+            var round = 0;
+            List<string> batch;
+            while ((batch = TakePending()).Count > 0)
+            {
+                round++;
+                if (!await SendBatchAsync(batch, round)) return;
+                await Task.Delay(QuietPeriod); // pick up stragglers that arrived during the transfer
+            }
+            IsWorking = false;
+            await Task.Delay(TimeSpan.FromSeconds(5), _cts.Token);
+            RequestClose?.Invoke();
+        }
+        catch (OperationCanceledException)
+        {
+            RequestClose?.Invoke();
+        }
+        catch (Exception ex)
+        {
+            Fail("Something went wrong: " + ex.Message);
+        }
+    }
+
+    private async Task<bool> SendBatchAsync(List<string> paths, int round)
+    {
+        var settings = SettingsStore.Load();
+        var folders = paths.Count(Directory.Exists);
+        IsIndeterminate = true;
+        Status = "Finding music files…";
+        var files = await Task.Run(() => Core.Selection.QuickSend.ExpandPaths(paths, settings.Extensions));
+        Log($"round {round}: {paths.Count} selected → {files.Count} audio files");
+        if (files.Count == 0) return Fail(folders > 0 ? "No music files found in the selected folder." : "The selection contains no music files.");
+
+        Title = folders > 0
+            ? (folders == 1 ? $"Send album to phone: {Path.GetFileName(paths.First(Directory.Exists).TrimEnd('\\'))}" : $"Send {folders} albums to phone")
+            : files.Count == 1 ? $"Send track to phone: {Path.GetFileNameWithoutExtension(files[0])}" : $"Send {files.Count} tracks to phone";
+
+        // --- phone
+        Status = "Looking for the phone…";
+        var adbPath = AdbLocator.Find(settings.AdbPath);
+        if (adbPath == null) return Fail("adb is not installed. Open Phone Filler › Settings and click Download platform-tools.", openApp: true);
+        await new AdbCli(adbPath).EnsureServerAsync(_cts.Token);
+        var adb = new AdbClient();
+        var ready = (await adb.ListDevicesAsync(_cts.Token)).Where(d => d.IsReady).ToList();
+        if (ready.Count == 0) return Fail("No phone connected. Plug it in (USB debugging on) or connect over WiFi, then try again.", openApp: true);
+
+        DeviceInfo? device = null;
+        string? hwId = null;
+        DeviceSettings? ds = null;
+        foreach (var d in ready)
+        {
+            var id = await adb.GetHardwareIdAsync(d.Serial, _cts.Token);
+            if (settings.Devices.TryGetValue(id, out var s) && !string.IsNullOrWhiteSpace(s.TargetFolder))
+            {
+                (device, hwId, ds) = (d, id, s);
+                break;
+            }
+        }
+        if (device == null || ds == null || hwId == null)
+            return Fail($"No target folder is set for {ready[0].Model}. Open Phone Filler › Phone and choose one.", openApp: true);
+        if (AppSettings.ValidateFolders(ds.TargetFolder, ds.ProtectedFolder) is { } err) return Fail(err, openApp: true);
+
+        var phone = new SafeDeviceClient(adb, () => ds.ProtectedFolder);
+        var target = ds.TargetFolder!;
+
+        // --- what's already there
+        Status = $"Checking what's already on {device.Model}…";
+        var prot = string.IsNullOrWhiteSpace(ds.ProtectedFolder)
+            ? DeviceIndex.Empty
+            : new DeviceIndex(ds.ProtectedFolder, await phone.ListFilesRecursiveAsync(device.Serial, ds.ProtectedFolder, _cts.Token));
+        var existing = new DeviceIndex(target, await phone.ListFilesRecursiveAsync(device.Serial, target, _cts.Token));
+
+        Status = "Reading tags…";
+        var tracks = await Task.Run(() => files.Select(f => TagReader.Read(new FileInfo(f), out _)).ToList());
+        var plan = Core.Selection.QuickSend.Plan(tracks, target, prot, existing);
+        foreach (var s in plan.Skipped) Log($"skip {s.Path}: {s.Reason}");
+        var skippedNote = plan.Skipped.Count > 0 ? $"{plan.Skipped.Count} already on the phone, skipped." : "";
+
+        if (plan.Items.Count == 0)
+        {
+            Done(files.Count == 1 ? "That track is already on the phone." : $"All {files.Count} tracks are already on the phone.", "");
+            return true;
+        }
+
+        var free = await phone.GetFreeSpaceAsync(device.Serial, RemotePath.InternalStorage, _cts.Token);
+        var reserve = (long)(settings.ReserveGb * (1L << 30));
+        if (plan.TotalBytes > free - reserve)
+            return Fail($"Not enough space: needs {Fmt.Bytes(plan.TotalBytes)}, the phone has {Fmt.Bytes(Math.Max(0, free - reserve))} available " +
+                        $"(keeping {settings.ReserveGb:0.#} GB free).");
+
+        // --- transfer (journaled, so an interruption can be resumed from the main app)
+        var journal = new TransferJournal(new Database(AppPaths.DatabaseFile));
+        var jobId = journal.CreateJob(hwId, target, clearTarget: false, seed: 0, plan.Items);
+        var engine = new TransferEngine(phone, journal);
+        engine.Log += m => Log(m);
+        IsIndeterminate = false;
+        Status = $"Sending {plan.Items.Count} file(s), {Fmt.Bytes(plan.TotalBytes)} → {device.Model}";
+        var progress = new Progress<TransferProgress>(p =>
+        {
+            Percent = p.BytesTotal > 0 ? 100.0 * p.BytesDone / p.BytesTotal : 0;
+            Detail = $"{p.FilesDone} / {p.FilesTotal}   {p.CurrentFile}" + (p.BytesPerSecond > 0 ? $"   ·   {Fmt.Bytes((long)p.BytesPerSecond)}/s" : "");
+        });
+        var outcome = await engine.RunAsync(jobId, device.Serial, progress, null, _cts.Token);
+        Log($"outcome: {outcome.Status} {outcome.Message}");
+
+        if (outcome.Status != JobStatus.Completed)
+            return Fail((outcome.Message ?? "Transfer interrupted.") + " Open Phone Filler to resume it.", openApp: true);
+
+        if (settings.MediaScanAfterTransfer)
+        {
+            try { await engine.RequestMediaScanAsync(device.Serial, target); } catch (Exception ex) { Log("media scan: " + ex.Message); }
+        }
+        Done(outcome.Failed > 0 ? $"Sent {outcome.Done} file(s); {outcome.Failed} failed." : $"Sent {outcome.Done} file(s) to {device.Model}.", skippedNote);
+        return true;
+    }
+
+    private void Done(string status, string detail)
+    {
+        IsIndeterminate = false;
+        Percent = 100;
+        Status = status;
+        Detail = detail;
+    }
+
+    private bool Fail(string message, bool openApp = false)
+    {
+        Log("error: " + message);
+        IsIndeterminate = false;
+        IsWorking = false;
+        IsError = true;
+        ShowOpenApp = openApp;
+        Status = message;
+        Detail = "";
+        return false;
+    }
+
+    [RelayCommand]
+    private void Cancel()
+    {
+        if (IsWorking) _cts.Cancel();
+        else RequestClose?.Invoke();
+    }
+
+    [RelayCommand]
+    private void OpenApp()
+    {
+        // Bring the running Phone Filler (usually in the tray) forward; start it if it isn't running.
+        if (!SingleInstance.SignalExisting() && Environment.ProcessPath is { } exe)
+            Process.Start(new ProcessStartInfo(exe) { UseShellExecute = false });
+        RequestClose?.Invoke();
+    }
+}

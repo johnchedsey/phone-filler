@@ -1,0 +1,387 @@
+using System.Collections.ObjectModel;
+using System.Windows;
+using System.Windows.Threading;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using PhoneFiller.Core;
+using PhoneFiller.Core.Device;
+using PhoneFiller.Core.Library;
+using PhoneFiller.Core.Settings;
+using PhoneFiller.Core.Storage;
+using PhoneFiller.Core.Transfer;
+
+namespace PhoneFiller.App.ViewModels;
+
+public enum GenreState { Neutral, Include, Exclude }
+
+public partial class GenreFacet(string key, string name, int count, Action changed) : ObservableObject
+{
+    public string Key { get; } = key;
+    public string Name { get; } = name;
+    public int Count { get; } = count;
+
+    [ObservableProperty] private GenreState _state;
+
+    public string Marker => State switch { GenreState.Include => "✓", GenreState.Exclude => "✕", _ => "" };
+
+    partial void OnStateChanged(GenreState value)
+    {
+        OnPropertyChanged(nameof(Marker));
+        changed();
+    }
+
+    /// <summary>Click cycles: neutral → include → exclude → neutral.</summary>
+    [RelayCommand]
+    private void Cycle() => State = State switch { GenreState.Neutral => GenreState.Include, GenreState.Include => GenreState.Exclude, _ => GenreState.Neutral };
+}
+
+public partial class QuotaItem : ObservableObject
+{
+    [ObservableProperty] private string _artist = "";
+    [ObservableProperty] private int _count = 5;
+}
+
+/// <summary>App shell: owns services, shared state (library, genres, quotas, phone) and the child pages.</summary>
+public partial class MainViewModel : ObservableObject
+{
+    public AppSettings Settings { get; }
+    public LibraryDb LibraryDb { get; }
+    public TransferJournal Journal { get; }
+    public IDeviceClient Device { get; }
+    public AdbCli? Cli { get; private set; }
+
+    public LibraryViewModel Library { get; }
+    public TransferViewModel Transfer { get; }
+    public DeviceViewModel DevicePage { get; }
+    public SettingsViewModel SettingsPage { get; }
+
+    public List<Track> Tracks { get; private set; } = [];
+    public ObservableCollection<GenreFacet> Genres { get; } = [];
+    public ObservableCollection<QuotaItem> Quotas { get; } = [];
+
+    public ObservableCollection<DeviceInfo> Devices { get; } = [];
+    [ObservableProperty] private DeviceInfo? _selectedDevice;
+    [ObservableProperty] private string? _hardwareId;
+    [ObservableProperty] private string _deviceStatus = "Starting…";
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(FreeText))] private bool _deviceReady;
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(FreeText))] private long _freeBytes;
+
+    public string FreeText => DeviceReady ? $"phone free: {Fmt.Bytes(FreeBytes)}" : "no phone connected";
+    [ObservableProperty] private string? _targetFolder;
+    [ObservableProperty] private string? _protectedFolder;
+    [ObservableProperty] private int _selectedTab;
+
+    [ObservableProperty] private TransferJob? _resumeJob;
+    [ObservableProperty] private string _resumeText = "";
+
+    public event Action? GenreFilterChanged;
+
+    private readonly DispatcherTimer _pollTimer;
+    private bool _polling;
+    private bool _suppressGenreEvents;
+
+    public MainViewModel()
+    {
+        Settings = SettingsStore.Load();
+        var db = new Database(AppPaths.DatabaseFile);
+        LibraryDb = new LibraryDb(db);
+        Journal = new TransferJournal(db);
+        Device = new SafeDeviceClient(new AdbClient(), () => ProtectedFolder);
+
+        foreach (var q in Settings.Current.Quotas) Quotas.Add(new QuotaItem { Artist = q.Artist, Count = q.Count });
+
+        Library = new LibraryViewModel(this);
+        Transfer = new TransferViewModel(this);
+        DevicePage = new DeviceViewModel(this);
+        SettingsPage = new SettingsViewModel(this);
+
+        _pollTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(3) };
+        _pollTimer.Tick += async (_, _) => await PollDevicesAsync();
+
+        LibraryService = new LibraryService(LibraryDb);
+        var ui = Application.Current.Dispatcher;
+        LibraryService.LibraryChanged += r => ui.BeginInvoke(() => _ = OnLibraryChangedAsync(r));
+        LibraryService.FullScanProgress += p => ui.BeginInvoke(() => Library.OnFullScanProgress(p));
+        LibraryService.StatusChanged += () => ui.BeginInvoke(() => Library.WatchStatus = LibraryService.Status);
+    }
+
+    /// <summary>Keeps the library index current (watcher + catch-up + periodic scans).</summary>
+    public LibraryService LibraryService { get; }
+
+    private bool _windowVisible;
+    private bool _libraryDirty = true;
+    private bool _adbStarted;
+
+    /// <summary>Starts background work. With <paramref name="visible"/> false (tray-only start) the library and adb stay unloaded until the window is first shown.</summary>
+    public async Task InitializeAsync(bool visible)
+    {
+        _ = LibraryService.StartAsync(Settings.LibraryRoots, Settings.Extensions, Settings.WatchLibrary);
+        await SetWindowVisibleAsync(visible);
+        if (visible && Tracks.Count == 0 && Settings.LibraryRoots.Count == 0) SelectedTab = 3; // first run: pick library folders
+    }
+
+    /// <summary>Called by the App when the main window is shown or hidden to the tray.</summary>
+    public async Task SetWindowVisibleAsync(bool visible)
+    {
+        _windowVisible = visible;
+        if (!visible)
+        {
+            _pollTimer.Stop();
+            return;
+        }
+        if (_libraryDirty)
+        {
+            _libraryDirty = false;
+            await ReloadLibraryAsync();
+        }
+        if (!_adbStarted)
+        {
+            _adbStarted = true;
+            await StartAdbAsync();
+        }
+        _pollTimer.Start();
+    }
+
+    private async Task OnLibraryChangedAsync(ScanResult r)
+    {
+        Library.OnAutoUpdate(r);
+        if (_windowVisible) await ReloadLibraryAsync();
+        else _libraryDirty = true; // reload when the window is next shown
+    }
+
+    /// <summary>Re-apply library folders / file types / watch setting after Settings changes.</summary>
+    public void ApplyLibrarySettings() =>
+        LibraryService.Configure(Settings.LibraryRoots, Settings.Extensions, Settings.WatchLibrary);
+
+    // ------------------------------------------------------------------ library + genres
+
+    public async Task ReloadLibraryAsync()
+    {
+        Tracks = await Task.Run(LibraryDb.LoadAll);
+        RebuildGenres();
+        Library.OnLibraryLoaded();
+    }
+
+    private void RebuildGenres()
+    {
+        var include = new HashSet<string>(Settings.Current.IncludeGenres.Select(GenreUtil.Key));
+        var exclude = new HashSet<string>(Settings.Current.ExcludeGenres.Select(GenreUtil.Key));
+        var counts = new Dictionary<string, (string Name, int Count)>();
+        foreach (var t in Tracks)
+        {
+            var names = GenreUtil.Split(t.Genre).ToList();
+            if (names.Count == 0) names.Add(GenreUtil.NoGenreKey);
+            foreach (var n in names)
+            {
+                var k = GenreUtil.Key(n);
+                counts[k] = counts.TryGetValue(k, out var c) ? (c.Name, c.Count + 1) : (n, 1);
+            }
+        }
+        _suppressGenreEvents = true;
+        Genres.Clear();
+        foreach (var (k, v) in counts.OrderByDescending(kv => kv.Value.Count).ThenBy(kv => kv.Key))
+            Genres.Add(new GenreFacet(k, v.Name, v.Count, OnGenreStateChanged)
+            {
+                State = include.Contains(k) ? GenreState.Include : exclude.Contains(k) ? GenreState.Exclude : GenreState.Neutral,
+            });
+        _suppressGenreEvents = false;
+    }
+
+    private void OnGenreStateChanged()
+    {
+        if (_suppressGenreEvents) return;
+        Settings.Current.IncludeGenres = Genres.Where(g => g.State == GenreState.Include).Select(g => g.Key).ToList();
+        Settings.Current.ExcludeGenres = Genres.Where(g => g.State == GenreState.Exclude).Select(g => g.Key).ToList();
+        SaveSettings();
+        GenreFilterChanged?.Invoke();
+    }
+
+    /// <summary>Sets several genre states with one refresh.</summary>
+    public void SetGenreStates(Func<GenreFacet, GenreState?> change)
+    {
+        _suppressGenreEvents = true;
+        foreach (var g in Genres)
+            if (change(g) is { } s) g.State = s;
+        _suppressGenreEvents = false;
+        OnGenreStateChanged();
+    }
+
+    public GenreFilter CurrentGenreFilter() => GenreFilter.From(Settings.Current.IncludeGenres, Settings.Current.ExcludeGenres);
+
+    public string GenreSummary()
+    {
+        var inc = Genres.Where(g => g.State == GenreState.Include).Select(g => g.Name).ToList();
+        var exc = Genres.Where(g => g.State == GenreState.Exclude).Select(g => g.Name).ToList();
+        if (inc.Count == 0 && exc.Count == 0) return "All genres";
+        var parts = new List<string>();
+        if (inc.Count > 0) parts.Add("Only: " + string.Join(", ", inc));
+        if (exc.Count > 0) parts.Add("Excluding: " + string.Join(", ", exc));
+        return string.Join("   ·   ", parts);
+    }
+
+    public void AddQuota(string artist, int count = 5)
+    {
+        var existing = Quotas.FirstOrDefault(q => q.Artist.Equals(artist, StringComparison.OrdinalIgnoreCase));
+        if (existing != null) return;
+        Quotas.Add(new QuotaItem { Artist = artist, Count = count });
+        SaveQuotas();
+    }
+
+    public void SaveQuotas()
+    {
+        Settings.Current.Quotas = Quotas.Where(q => !string.IsNullOrWhiteSpace(q.Artist))
+            .Select(q => new Core.Selection.ArtistQuota(q.Artist.Trim(), q.Count)).ToList();
+        SaveSettings();
+    }
+
+    public void SaveSettings()
+    {
+        try { SettingsStore.Save(Settings); }
+        catch (IOException) { /* next save will retry */ }
+    }
+
+    // ------------------------------------------------------------------ adb + phone
+
+    public async Task StartAdbAsync()
+    {
+        var path = AdbLocator.Find(Settings.AdbPath);
+        if (path == null)
+        {
+            Cli = null;
+            DeviceStatus = "adb not found — open Settings to download it";
+            return;
+        }
+        Cli = new AdbCli(path);
+        try
+        {
+            await Cli.EnsureServerAsync();
+            DeviceStatus = "No phone connected";
+        }
+        catch (Exception ex)
+        {
+            DeviceStatus = "adb failed to start: " + ex.Message;
+        }
+        await PollDevicesAsync();
+    }
+
+    [RelayCommand]
+    public async Task PollDevicesAsync()
+    {
+        if (_polling || Cli == null) return;
+        _polling = true;
+        try
+        {
+            IReadOnlyList<DeviceInfo> list;
+            try { list = await Device.ListDevicesAsync(); }
+            catch (DeviceException)
+            {
+                try { await Cli.EnsureServerAsync(); } catch { /* reported below */ }
+                list = [];
+            }
+
+            var selectedSerial = SelectedDevice?.Serial;
+            if (!list.SequenceEqual(Devices))
+            {
+                Devices.Clear();
+                foreach (var d in list) Devices.Add(d);
+            }
+            var next = Devices.FirstOrDefault(d => d.Serial == selectedSerial)
+                       ?? Devices.FirstOrDefault(d => d.IsReady) ?? Devices.FirstOrDefault();
+            if (!Equals(next, SelectedDevice)) SelectedDevice = next;
+            else if (SelectedDevice == null) UpdateDeviceStatus();
+        }
+        finally
+        {
+            _polling = false;
+        }
+    }
+
+    partial void OnSelectedDeviceChanged(DeviceInfo? value) => _ = OnDeviceSelectedAsync(value);
+
+    private async Task OnDeviceSelectedAsync(DeviceInfo? d)
+    {
+        DeviceReady = false;
+        HardwareId = null;
+        if (d is { IsReady: true })
+        {
+            try
+            {
+                HardwareId = await Device.GetHardwareIdAsync(d.Serial);
+                var ds = Settings.ForDevice(HardwareId);
+                ProtectedFolder = ds.ProtectedFolder;
+                TargetFolder = ds.TargetFolder;
+                DeviceReady = true;
+                await RefreshFreeSpaceAsync();
+                CheckForUnfinishedJobs();
+                DevicePage.OnDeviceReady();
+            }
+            catch (Exception ex)
+            {
+                DeviceStatus = "Phone error: " + ex.Message;
+                return;
+            }
+        }
+        UpdateDeviceStatus();
+    }
+
+    public async Task RefreshFreeSpaceAsync()
+    {
+        if (SelectedDevice is not { IsReady: true } d) return;
+        try { FreeBytes = await Device.GetFreeSpaceAsync(d.Serial, RemotePath.InternalStorage); }
+        catch (DeviceException) { FreeBytes = 0; }
+        UpdateDeviceStatus();
+    }
+
+    private void UpdateDeviceStatus()
+    {
+        DeviceStatus = SelectedDevice switch
+        {
+            null => Cli == null ? DeviceStatus : "No phone connected — plug in via USB (USB debugging on) or connect over WiFi",
+            { State: "unauthorized" } => "Phone is asking to allow USB debugging — tap \"Allow\" on the phone",
+            { IsReady: false } d => $"{d.Model}: {d.State}",
+            var d => $"{d.Model} · {(d.IsWifi ? "WiFi" : "USB")} · {Fmt.Bytes(FreeBytes)} free",
+        };
+    }
+
+    public void SetFolders(string? target, string? protectedFolder)
+    {
+        if (HardwareId == null) return;
+        var ds = Settings.ForDevice(HardwareId);
+        ds.TargetFolder = target;
+        ds.ProtectedFolder = protectedFolder;
+        TargetFolder = target;
+        ProtectedFolder = protectedFolder;
+        SaveSettings();
+    }
+
+    // ------------------------------------------------------------------ resume
+
+    public void CheckForUnfinishedJobs()
+    {
+        if (HardwareId == null || Transfer.IsRunning) { ResumeJob = null; return; }
+        ResumeJob = Journal.GetUnfinishedJobs(HardwareId).FirstOrDefault();
+        if (ResumeJob is { } j)
+            ResumeText = $"Unfinished transfer from {j.Created.ToLocalTime():g}: {j.DoneItems:N0} of {j.TotalItems:N0} files " +
+                         $"({Fmt.Bytes(j.DoneBytes)} of {Fmt.Bytes(j.TotalBytes)}) to {j.TargetRoot}";
+    }
+
+    [RelayCommand]
+    private async Task ResumeTransferAsync()
+    {
+        if (ResumeJob is not { } job) return;
+        ResumeJob = null;
+        SelectedTab = 1;
+        await Transfer.RunJobAsync(job.Id);
+    }
+
+    [RelayCommand]
+    private async Task DiscardTransferAsync()
+    {
+        if (ResumeJob is not { } job) return;
+        if (MessageBox.Show("Forget this unfinished transfer? Files already copied stay on the phone.", "Discard transfer",
+                MessageBoxButton.OKCancel, MessageBoxImage.Question) != MessageBoxResult.OK) return;
+        ResumeJob = null;
+        await Transfer.Engine.DiscardAsync(job.Id, SelectedDevice?.Serial);
+        CheckForUnfinishedJobs();
+    }
+}

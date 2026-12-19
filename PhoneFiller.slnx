@@ -1,0 +1,9 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/PhoneFiller.App/PhoneFiller.App.csproj" />
+    <Project Path="src/PhoneFiller.Core/PhoneFiller.Core.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/PhoneFiller.Core.Tests/PhoneFiller.Core.Tests.csproj" />
+  </Folder>
+</Solution>

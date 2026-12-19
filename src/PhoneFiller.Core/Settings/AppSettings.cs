@@ -1,0 +1,96 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using PhoneFiller.Core.Device;
+using PhoneFiller.Core.Selection;
+
+namespace PhoneFiller.Core.Settings;
+
+public sealed class FilterProfile
+{
+    public string Name { get; set; } = "Default";
+    public List<string> IncludeGenres { get; set; } = [];
+    public List<string> ExcludeGenres { get; set; } = [];
+    public List<ArtistQuota> Quotas { get; set; } = [];
+    public SelectionMode Mode { get; set; } = SelectionMode.Tracks;
+    public double CapGb { get; set; } = 50;
+}
+
+/// <summary>Per-phone folders, keyed by hardware id so they survive switching USB ↔ WiFi.</summary>
+public sealed class DeviceSettings
+{
+    public string? ProtectedFolder { get; set; }
+    public string? TargetFolder { get; set; }
+}
+
+public sealed class AppSettings
+{
+    public static readonly string[] DefaultExtensions = ["mp3", "flac", "m4a", "aac", "ogg", "opus", "wav", "wma"];
+
+    public List<string> LibraryRoots { get; set; } = [];
+    public List<string> Extensions { get; set; } = [.. DefaultExtensions];
+    public string? AdbPath { get; set; }
+    public double ReserveGb { get; set; } = 1;
+    public bool MediaScanAfterTransfer { get; set; } = true;
+    /// <summary>Watch library folders and update the index automatically.</summary>
+    public bool WatchLibrary { get; set; } = true;
+    /// <summary>Start hidden in the tray at Windows login (HKCU Run key).</summary>
+    public bool StartWithWindows { get; set; } = true;
+    /// <summary>Set once the Run key was first written, so a later "off" choice is respected.</summary>
+    public bool StartupConfigured { get; set; }
+    public bool TrayHintShown { get; set; }
+    public Dictionary<string, DeviceSettings> Devices { get; set; } = [];
+    public string? LastWifiAddress { get; set; }
+    public FilterProfile Current { get; set; } = new();
+    public List<FilterProfile> Profiles { get; set; } = [];
+
+    public DeviceSettings ForDevice(string hardwareId)
+    {
+        if (!Devices.TryGetValue(hardwareId, out var d)) Devices[hardwareId] = d = new DeviceSettings();
+        return d;
+    }
+
+    /// <summary>Returns an error message if the folder pair is unsafe, else null.</summary>
+    public static string? ValidateFolders(string? target, string? protectedFolder)
+    {
+        if (string.IsNullOrWhiteSpace(target)) return "Choose a target folder on the phone.";
+        var t = RemotePath.Normalize(target);
+        if (t.Count(c => c == '/') < 3 || t.Equals(RemotePath.InternalStorage, StringComparison.OrdinalIgnoreCase))
+            return "The target folder must be a sub-folder (e.g. /storage/emulated/0/Music/Random), not a storage root.";
+        if (!string.IsNullOrWhiteSpace(protectedFolder) && RemotePath.Overlaps(t, protectedFolder))
+            return "The target folder and the protected folder must not contain each other.";
+        return null;
+    }
+}
+
+public static class SettingsStore
+{
+    private static readonly JsonSerializerOptions Options = new()
+    {
+        WriteIndented = true,
+        Converters = { new JsonStringEnumConverter() },
+    };
+
+    public static AppSettings Load(string? path = null)
+    {
+        path ??= AppPaths.SettingsFile;
+        try
+        {
+            if (File.Exists(path))
+                return JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(path), Options) ?? new AppSettings();
+        }
+        catch (JsonException)
+        {
+            File.Copy(path, path + ".bad", overwrite: true);
+        }
+        return new AppSettings();
+    }
+
+    public static void Save(AppSettings settings, string? path = null)
+    {
+        path ??= AppPaths.SettingsFile;
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        var tmp = path + ".tmp";
+        File.WriteAllText(tmp, JsonSerializer.Serialize(settings, Options));
+        File.Move(tmp, path, overwrite: true);
+    }
+}

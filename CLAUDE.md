@@ -1,0 +1,157 @@
+# Phone Filler
+
+Windows desktop app that indexes a large PC music library (50k+ tracks, mixed formats) and fills an Android phone with a
+**random selection** of it, over USB or WiFi. Options include:
+- include or exclude genres
+- guarantee N tracks from chosen artists ("quotas")
+- whole-album mode
+- a data cap (e.g. 50 GB)
+- a progress bar
+- resume after a broken transfer
+- sortable and searchable library views
+
+## Decisions made with the user (don't change without asking)
+- **Transport: ADB only** (no MTP). The phone needs USB debugging enabled once. WiFi uses Android 11+ Wireless debugging
+  (`adb pair` / `adb connect`).
+- **Stack:** C# / .NET 10 (LTS), WPF, MVVM via CommunityToolkit.Mvvm.
+- **Protected folder** on the phone holds long-term music. The app scans it, **never modifies it**, and skips any library
+  track already in it.
+  - Its files were copied from this PC library, so a duplicate is matched on **filename + file size**.
+  - Fallback match: a normalized `artist|title` guessed from the phone path.
+- **Target folder** receives the random picks. **Every run asks**: Replace (clear the target, then refill) or Add (top up and
+  skip duplicates). The choice resets after each successful run.
+- **Selection is purely random** (no "recently sent" weighting). It is seeded, and the seed is shown so a run can be
+  reproduced.
+- **Explorer right-click menu: classic menu only.** The user chose this over the Windows 11 top-level menu, which needs a
+  signed sparse package plus an in-proc COM DLL.
+  - "Send to phone" appears on audio files and "Send album to phone" on folders (folders are searched recursively).
+  - Because classic verbs can't change their label by selection count, there is one wording for one file or many.
+  - Quick sends go to the **target folder**. They skip tracks already in the protected or target folder and never overwrite.
+
+- **The library keeps itself up to date.** The app runs in the tray and starts with Windows (with a toggle in Settings).
+  Changes are reported only by a quiet status line on the Library page ("Auto-updated 2 min ago: +14 added, −3 removed"),
+  with no pop-ups.
+
+## Commands
+```
+dotnet build                                   # whole solution
+dotnet test                                    # Core unit tests (xUnit)
+dotnet run --project src/PhoneFiller.App       # run the app
+dotnet publish src/PhoneFiller.App -c Release -r win-x64 --self-contained -p:PublishSingleFile=true -o publish
+```
+- PowerShell sessions opened before the SDK was installed need PATH refreshed:
+  `$env:Path = [Environment]::GetEnvironmentVariable('Path','Machine') + ';' + [Environment]::GetEnvironmentVariable('Path','User')`.
+- If a WPF build fails with "MainWindow.g.cs could not be found", delete `src/PhoneFiller.App/obj` and rebuild.
+- To test against a throwaway library, set `PHONEFILLER_DATA=<folder>` before launching. The app then uses that folder
+  instead of `%LOCALAPPDATA%\PhoneFiller`, and it does not touch the start-with-Windows Run key on startup.
+- Only one main instance runs per user. Before republishing, check that `publish\PhoneFiller.exe` isn't running (it may
+  be in the tray), because a running exe can't be overwritten.
+
+## Layout
+- `src/PhoneFiller.Core/`: all logic, no WPF references, unit-testable.
+  - `Library/`
+    - `Track`, `GenreUtil`/`GenreFilter`, `PathTags` (track-number stripping, fuzzy keys).
+    - `TagReader`: TagLibSharp, with a fallback that takes `Artist/Album/NN - Title` from the folder layout.
+    - `LibraryScanner`: incremental; rereads a file only when its size or mtime changed; parallel tag reads; batched writes.
+      - `ScanAsync` (full) never removes tracks under a root that is offline right now; it does remove tracks under a root
+        that was dropped from settings.
+      - `ScanPathsAsync` is the targeted rescan for watcher events. It handles files, whole folders (copied in, renamed or
+        deleted) and vanished paths. A file still being written (it can't be opened with `FileShare.Read`) is returned as
+        deferred.
+    - `LibraryWatcher`: one `FileSystemWatcher` per root. It debounces events (5 s quiet, 60 s at most) and asks for a full
+      scan on buffer overflow or when a missing root appears again (checked every 30 s).
+    - `LibraryService`: owns the watcher and serializes every scan (manual, watcher, catch-up at start, every 6 h, after
+      wake) through one gate. Deferred files are retried for up to 10 minutes. With watching off, only startup and manual
+      scans run.
+    - `LibraryDb`. `LoadStampsUnder` uses a range query (`path >= 'X\' AND path < 'X]'`) rather than `LIKE`, because paths
+      can contain `_` and `%`.
+  - `Storage/Database`: the single SQLite file (WAL). Tables `tracks`, `jobs`, `job_items`.
+  - `Device/`
+    - `IDeviceClient`: everything that touches the phone.
+    - `AdbClient`: **our own** client for the adb server's wire protocol (tcp 5037). It speaks host services, `shell:`,
+      and the sync protocol (SEND/DATA/DONE with byte progress, STAT). No third-party adb library is used.
+    - `AdbCli`: runs `adb.exe` for start-server, pair, connect and `mdns services`.
+    - `AdbLocator`: finds adb (setting → PATH → `%LOCALAPPDATA%\PhoneFiller\platform-tools` → Android SDK), or downloads
+      Google's platform-tools zip.
+    - `SafeDeviceClient`: decorator that refuses any write, move or delete touching the protected folder or a storage root.
+    - `DeviceIndex`: dedup keys for a phone folder.
+    - `RemotePath`: normalizes `/sdcard` and other aliases, does case-insensitive containment checks, sanitizes names.
+  - `Selection/SelectionEngine`: a pure function (request → plan). It filters, builds units (track or album, with album
+    genre = majority genre), fills artist quotas first, then shuffles with the seed and fills up to the cap. Phone paths are
+    `<target>/<AlbumArtist>/<Album>/<file>`, made unique.
+  - `Transfer/`
+    - `TransferJournal`: the job and its file list are persisted **before** any byte is sent.
+    - `TransferEngine`:
+      - Pushes each file to `name.partial`, checks its size, then `mv`s it to the final name.
+      - Resume skips finished items and treats a final file of the right size as done.
+      - Detects a disconnect by re-listing devices.
+      - Retries a failed file up to 3 times.
+      - `RequestMediaScanAsync` and `DiscardAsync`.
+  - `Settings/AppSettings`: JSON. Phone folders are stored per **hardware id** (`ro.serialno`), so they survive switching
+    between USB and WiFi. Also holds filter profiles.
+- `src/PhoneFiller.App/`: WPF shell. `MainViewModel` owns the services, the shared genre facets and quotas, device polling
+  (every 3 s), and the resume banner. Pages: `Views/LibraryView`, `TransferView`, `DeviceView`, `SettingsView`, each with a
+  matching `ViewModels/*ViewModel`.
+  - `MainViewModel` also owns the `LibraryService`. While the window is hidden, device polling stops and library changes only
+    mark the view dirty; it reloads when the window is shown again.
+- **Tray and lifetime** (`App.xaml.cs`, `Tray/TrayIcon.cs`, `SingleInstance.cs`, `StartupRegistration.cs`):
+  - `ShutdownMode=OnExplicitShutdown`. Closing the main window hides it to the tray (a one-time balloon, `TrayHintShown`).
+    Only tray **Quit** exits, after confirming if a transfer is running.
+  - The tray icon is a WinForms `NotifyIcon`. The csproj sets `UseWindowsForms` but removes the `System.Windows.Forms` and
+    `System.Drawing` global usings, because they clash with WPF names.
+  - Single instance: mutex `Local\PhoneFiller.Main` and pipe `PhoneFiller.Main.<user>`. A second launch (or the quick-send
+    window's "Open Phone Filler") sends `show`. A second `--background` launch just exits.
+  - `--background` starts with only the tray icon. "Start with Windows" writes HKCU `...\CurrentVersion\Run\PhoneFiller =
+    "<exe>" --background`. On first run it is registered (the default the user chose); after that, the entry is kept
+    pointing at whichever exe ran. **This is skipped when `PHONEFILLER_DATA` is set**, so test runs don't take over the
+    login entry. The Settings checkbox still writes it explicitly.
+- `src/PhoneFiller.App/QuickSend/`: the Explorer context menu.
+  - `ExplorerIntegration` writes the HKCU registry entries (`SystemFileAssociations\.<ext>\shell\PhoneFiller.SendToPhone`,
+    `Directory\shell\PhoneFiller.SendAlbumToPhone`, `MultiSelectModel=Player`). Command: `PhoneFiller.exe --send "%1"`.
+  - Explorer starts **one process per selected item**. `QuickSendIpc` resolves this: the first process takes the mutex
+    `Local\PhoneFiller.QuickSend` and serves the pipe `PhoneFiller.QuickSend.<user>`; the others forward their path and
+    exit. The collector waits 800 ms after the last path arrives, then sends everything as one journaled job.
+  - `QuickSendWindow`/`QuickSendViewModel` show a small progress window. Diagnostics are appended to
+    `<DataDir>\quicksend.log`.
+  - Planning lives in Core: `Selection/QuickSend` (`ExpandPaths`, `Plan`).
+  - CLI switches: `--register-explorer` / `--unregister-explorer`. The Settings page also has Add/Remove buttons. The
+    registered exe path is whatever exe ran the registration, so re-register after moving or republishing elsewhere.
+  - To test without right-clicking:
+    `(New-Object -ComObject Shell.Application).Namespace($dir).Items().InvokeVerbEx('PhoneFiller.SendToPhone')`
+    exercises the real multi-select path.
+- `src/PhoneFiller.App/Assets/app.ico` is generated by `tools/make-icon.ps1` (drawn per size, ICO with PNG entries).
+- `tests/PhoneFiller.Core.Tests/`: `FakeDeviceClient` (an in-memory phone that can simulate a pulled cable) plus tests for
+  selection, transfer/resume, path rules, settings, and the scanner.
+
+## Safety rules (must hold)
+- Never write to, delete from or rename anything inside the protected folder. All phone access goes through
+  `SafeDeviceClient`; don't bypass it with raw `ShellAsync` mutations.
+- Refuse a target and protected folder that overlap (`AppSettings.ValidateFolders`), and refuse storage roots as targets.
+- Replace mode deletes only the target folder, and only after a confirmation dialog.
+
+## Conventions
+- Use async I/O and never block the UI thread. Heavy work (tag scan, planning) runs via `Task.Run`.
+- Library grid with 50k+ rows:
+  - Sorting is done in the VM with LINQ (`LibraryView.Grid_Sorting` sets `e.Handled`); WPF's own sorting is too slow.
+  - Row virtualization stays on.
+  - **Column virtualization is off and columns have fixed widths.** With a star column, or with column virtualization on,
+    the grid rendered squashed or blank.
+- WPF projects lack `System.IO` in implicit usings; see `src/PhoneFiller.App/GlobalUsings.cs`.
+- Phone paths always use `/`. Sanitize every segment with `RemotePath.SanitizeSegment`, because Android shared storage
+  rejects `: * ? " < > | \`.
+
+## Status / not yet verified on a real phone
+v1 was built 2026-12-19. All unit tests pass. The UI has been exercised on a synthetic library of 57k tracks. The adb
+download and server start have been tested, along with device listing over the wire protocol (no phone attached). **Still to
+verify on hardware:**
+- folder browsing (toybox `find`/`stat` output)
+- push speed
+- disconnect detection while a push is in flight
+- `stat -f` free-space parsing
+- the WiFi pair/connect flow
+- whether `MEDIA_SCANNER_SCAN_FILE` on a directory makes new files appear in the phone's player
+
+Known limit: sync STAT v1 reports sizes as 32-bit, which is fine for audio files.
+
+Library watching, tray, single instance, `--background` and the Run-key toggle were tested by hand on 2026-12-19 with a
+temp library. The user confirmed that tray-menu **Quit** works.

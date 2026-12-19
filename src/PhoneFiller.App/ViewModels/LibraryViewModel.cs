@@ -1,0 +1,342 @@
+using System.Collections.ObjectModel;
+using System.ComponentModel;
+using System.Windows;
+using System.Windows.Data;
+using System.Windows.Threading;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using PhoneFiller.Core.Library;
+
+namespace PhoneFiller.App.ViewModels;
+
+public sealed record ArtistFacet(string Name, int Albums, int Tracks)
+{
+    public override string ToString() => Name;
+}
+
+public sealed record AlbumFacet(string Key, string Name, int Year, int Tracks)
+{
+    public string Display => Year > 0 ? $"{Name} ({Year})" : Name;
+}
+
+public sealed record SortKey(string Member, ListSortDirection Direction);
+
+public partial class LibraryViewModel : ObservableObject
+{
+    private readonly MainViewModel _main;
+    private readonly DispatcherTimer _debounce;
+    private List<ArtistFacet> _allArtists = [];
+    private CancellationTokenSource? _scanCts;
+
+    public static IReadOnlyList<string> GroupOptions { get; } = ["None", "Album artist", "Album", "Genre", "Year", "Format"];
+
+    public LibraryViewModel(MainViewModel main)
+    {
+        _main = main;
+        _debounce = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(250) };
+        _debounce.Tick += (_, _) => { _debounce.Stop(); Refresh(); };
+        main.GenreFilterChanged += Refresh;
+    }
+
+    public ObservableCollection<GenreFacet> Genres => _main.Genres;
+
+    [ObservableProperty] private ListCollectionView? _rows;
+    [ObservableProperty] private string _searchText = "";
+    [ObservableProperty] private string _artistFilter = "";
+    [ObservableProperty] private string _genreSearch = "";
+    [ObservableProperty] private IReadOnlyList<ArtistFacet> _artists = [];
+    [ObservableProperty] private ArtistFacet? _selectedArtist;
+    [ObservableProperty] private IReadOnlyList<AlbumFacet> _albums = [];
+    [ObservableProperty] private AlbumFacet? _selectedAlbum;
+    [ObservableProperty] private string _groupBy = "None";
+    [ObservableProperty] private string _status = "Library not loaded";
+    [ObservableProperty] private bool _isScanning;
+    [ObservableProperty] private double _scanPercent;
+    [ObservableProperty] private string _scanText = "";
+    [ObservableProperty] private ICollectionView? _genreView;
+
+    /// <summary>Active sort, most significant first. Default: Album artist → Year → Album → Disc/Track.</summary>
+    public List<SortKey> Sort { get; } =
+    [
+        new("AlbumArtist", ListSortDirection.Ascending),
+        new("Year", ListSortDirection.Ascending),
+        new("Album", ListSortDirection.Ascending),
+        new("DiscTrack", ListSortDirection.Ascending),
+    ];
+
+    public void OnLibraryLoaded()
+    {
+        var byArtist = _main.Tracks.GroupBy(t => t.EffectiveAlbumArtist, StringComparer.OrdinalIgnoreCase);
+        _allArtists = byArtist
+            .Select(g => new ArtistFacet(g.First().EffectiveAlbumArtist, g.Select(t => t.AlbumKey).Distinct().Count(), g.Count()))
+            .OrderBy(a => SortName(a.Name), StringComparer.OrdinalIgnoreCase)
+            .ToList();
+        var gv = CollectionViewSource.GetDefaultView(_main.Genres);
+        gv.Filter = o => GenreSearch.Length == 0 || ((GenreFacet)o).Name.Contains(GenreSearch, StringComparison.OrdinalIgnoreCase);
+        GenreView = gv;
+
+        // Automatic reloads must not lose the user's place: keep artist/album selection (search, sort, genres live elsewhere).
+        var artistName = SelectedArtist?.Name;
+        var albumKey = SelectedAlbum?.Key;
+        FilterArtists();
+        if (artistName != null)
+        {
+            SelectedArtist = _allArtists.FirstOrDefault(a => a.Name.Equals(artistName, StringComparison.OrdinalIgnoreCase));
+            if (albumKey != null) SelectedAlbum = Albums.FirstOrDefault(a => a.Key == albumKey);
+        }
+        Refresh();
+    }
+
+    // ------------------------------------------------------------------ automatic updates (LibraryService)
+
+    [ObservableProperty] private string _watchStatus = "";
+    [ObservableProperty] private string _autoUpdateText = "";
+    private ScanResult? _lastAuto;
+    private DateTime _lastAutoAt;
+    private DispatcherTimer? _ageTimer;
+
+    public void OnAutoUpdate(ScanResult r)
+    {
+        _lastAuto = r;
+        _lastAutoAt = DateTime.Now;
+        if (_ageTimer == null)
+        {
+            _ageTimer = new DispatcherTimer { Interval = TimeSpan.FromMinutes(1) };
+            _ageTimer.Tick += (_, _) => UpdateAutoUpdateText();
+            _ageTimer.Start();
+        }
+        UpdateAutoUpdateText();
+    }
+
+    private void UpdateAutoUpdateText()
+    {
+        if (_lastAuto is not { } r) return;
+        var age = DateTime.Now - _lastAutoAt;
+        var when = age.TotalMinutes < 1 ? "just now" : age.TotalHours < 1 ? $"{(int)age.TotalMinutes} min ago" : age.TotalDays < 1 ? $"{(int)age.TotalHours} h ago" : _lastAutoAt.ToString("g");
+        var parts = new List<string>();
+        if (r.Added > 0) parts.Add($"+{r.Added:N0} added");
+        if (r.Updated > 0) parts.Add($"{r.Updated:N0} changed");
+        if (r.Removed > 0) parts.Add($"−{r.Removed:N0} removed");
+        AutoUpdateText = $"·  Auto-updated {when}: {string.Join(", ", parts)}";
+    }
+
+    /// <summary>Progress of any full scan (catch-up, periodic, manual); null when it ends.</summary>
+    public void OnFullScanProgress(ScanProgress? p)
+    {
+        IsScanning = p != null;
+        if (p == null)
+        {
+            ScanPercent = 0;
+            // Background scans leave no "Done: n / n" behind (the status line reports what changed). A manual rescan's
+            // summary is kept: it overwrites ScanText itself, which clears the flag.
+            if (_scanTextIsProgress) ScanText = "";
+            _scanTextIsProgress = false;
+            return;
+        }
+        ScanPercent = p.Total > 0 ? 100.0 * p.Done / p.Total : 0;
+        ScanText = p.Total > 0 ? $"{p.Phase}: {p.Done:N0} / {p.Total:N0}" : $"{p.Phase}: {p.Done:N0} files";
+        _scanTextIsProgress = true;
+    }
+
+    private bool _scanTextIsProgress;
+
+    partial void OnScanTextChanged(string value) => _scanTextIsProgress = false; // progress writes set it again right after
+
+    /// <summary>"The Beatles" sorts under B.</summary>
+    private static string SortName(string s) => s.StartsWith("The ", StringComparison.OrdinalIgnoreCase) ? s[4..] : s;
+
+    partial void OnSearchTextChanged(string value) { _debounce.Stop(); _debounce.Start(); }
+    partial void OnArtistFilterChanged(string value) => FilterArtists();
+    partial void OnGenreSearchChanged(string value) => GenreView?.Refresh();
+    partial void OnGroupByChanged(string value) => Refresh();
+    partial void OnSelectedAlbumChanged(AlbumFacet? value) => Refresh();
+
+    partial void OnSelectedArtistChanged(ArtistFacet? value)
+    {
+        Albums = value == null ? [] : _main.Tracks.Where(t => t.MatchesArtist(value.Name))
+            .GroupBy(t => t.AlbumKey)
+            .Select(g => new AlbumFacet(g.Key, g.First().Album, g.Max(t => t.Year), g.Count()))
+            .OrderBy(a => a.Year).ThenBy(a => a.Name, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+        SelectedAlbum = null;
+        Refresh();
+    }
+
+    private void FilterArtists()
+    {
+        var f = ArtistFilter.Trim();
+        Artists = f.Length == 0 ? _allArtists : _allArtists.Where(a => a.Name.Contains(f, StringComparison.OrdinalIgnoreCase)).ToList();
+    }
+
+    [RelayCommand]
+    private void ClearFilters()
+    {
+        SelectedArtist = null;
+        ArtistFilter = "";
+        SearchText = "";
+        GroupBy = "None";
+        Refresh();
+    }
+
+    [RelayCommand]
+    private void ClearGenres() => _main.SetGenreStates(_ => GenreState.Neutral);
+
+    // ------------------------------------------------------------------ filter + sort
+
+    public void ApplySort(string member, ListSortDirection direction, bool addToExisting)
+    {
+        if (!addToExisting) Sort.Clear();
+        Sort.RemoveAll(s => s.Member == member);
+        Sort.Add(new SortKey(member, direction));
+        Refresh();
+    }
+
+    public void Refresh()
+    {
+        var genre = _main.CurrentGenreFilter();
+        var tokens = SearchText.ToLowerInvariant().Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        var artist = SelectedArtist?.Name;
+        var album = SelectedAlbum?.Key;
+
+        IEnumerable<Track> q = _main.Tracks;
+        if (!genre.IsEmpty) q = q.Where(t => genre.Passes(t.GenreKeys));
+        if (artist != null) q = q.Where(t => t.MatchesArtist(artist));
+        if (album != null) q = q.Where(t => t.AlbumKey == album);
+        if (tokens.Length > 0) q = q.Where(t => tokens.All(t.SearchText.Contains));
+
+        var sorted = ApplySortKeys(q).ToList();
+        var view = new ListCollectionView(sorted);
+        var groupProp = GroupBy switch
+        {
+            "Album artist" => nameof(Track.EffectiveAlbumArtist),
+            "Album" => nameof(Track.Album),
+            "Genre" => nameof(Track.Genre),
+            "Year" => nameof(Track.Year),
+            "Format" => nameof(Track.Format),
+            _ => null,
+        };
+        if (groupProp != null) view.GroupDescriptions.Add(new PropertyGroupDescription(groupProp));
+        Rows = view;
+
+        long bytes = 0, ms = 0;
+        foreach (var t in sorted) { bytes += t.Size; ms += t.DurationMs; }
+        Status = _main.Tracks.Count == 0
+            ? "Library is empty — add your music folders in Settings, then click Rescan."
+            : $"{sorted.Count:N0} of {_main.Tracks.Count:N0} tracks   ·   {Fmt.Bytes(bytes)}   ·   {Fmt.LongDuration(TimeSpan.FromMilliseconds(ms))}";
+    }
+
+    private IEnumerable<Track> ApplySortKeys(IEnumerable<Track> q)
+    {
+        IOrderedEnumerable<Track>? o = null;
+        foreach (var s in Sort)
+        {
+            if (s.Member == "DiscTrack")
+            {
+                o = Then(o, q, t => t.Disc, s.Direction);
+                o = Then(o, q, t => t.TrackNo, s.Direction);
+                continue;
+            }
+            o = s.Member switch
+            {
+                "Artist" => ThenStr(o, q, t => SortName(t.Artist), s.Direction),
+                "AlbumArtist" => ThenStr(o, q, t => SortName(t.EffectiveAlbumArtist), s.Direction),
+                "Album" => ThenStr(o, q, t => t.Album, s.Direction),
+                "Title" => ThenStr(o, q, t => t.Title, s.Direction),
+                "Genre" => ThenStr(o, q, t => t.Genre, s.Direction),
+                "Format" => ThenStr(o, q, t => t.Format, s.Direction),
+                "Path" => ThenStr(o, q, t => t.Path, s.Direction),
+                "Year" => Then(o, q, t => t.Year, s.Direction),
+                "Duration" => Then(o, q, t => t.DurationMs, s.Direction),
+                "Bitrate" => Then(o, q, t => t.Bitrate, s.Direction),
+                "Size" => Then(o, q, t => t.Size, s.Direction),
+                "DateAdded" => Then(o, q, t => t.DateAdded, s.Direction),
+                _ => o,
+            };
+        }
+        return o ?? q;
+    }
+
+    private static IOrderedEnumerable<Track> Then<TKey>(IOrderedEnumerable<Track>? o, IEnumerable<Track> q, Func<Track, TKey> key, ListSortDirection d) =>
+        o == null
+            ? (d == ListSortDirection.Ascending ? q.OrderBy(key) : q.OrderByDescending(key))
+            : (d == ListSortDirection.Ascending ? o.ThenBy(key) : o.ThenByDescending(key));
+
+    private static IOrderedEnumerable<Track> ThenStr(IOrderedEnumerable<Track>? o, IEnumerable<Track> q, Func<Track, string> key, ListSortDirection d) =>
+        o == null
+            ? (d == ListSortDirection.Ascending ? q.OrderBy(key, StringComparer.OrdinalIgnoreCase) : q.OrderByDescending(key, StringComparer.OrdinalIgnoreCase))
+            : (d == ListSortDirection.Ascending ? o.ThenBy(key, StringComparer.OrdinalIgnoreCase) : o.ThenByDescending(key, StringComparer.OrdinalIgnoreCase));
+
+    // ------------------------------------------------------------------ context menu
+
+    [RelayCommand]
+    private void AddQuota(Track? t)
+    {
+        if (t == null) return;
+        _main.AddQuota(t.Artist.Length > 0 ? t.Artist : t.EffectiveAlbumArtist);
+        _main.Transfer.Notify($"Added artist quota: {t.Artist} × 5 (edit it on the Transfer page).");
+    }
+
+    [RelayCommand]
+    private void ExcludeGenre(Track? t)
+    {
+        if (t == null) return;
+        var keys = t.GenreKeys.ToHashSet();
+        _main.SetGenreStates(g => keys.Contains(g.Key) ? GenreState.Exclude : null);
+    }
+
+    [RelayCommand]
+    private void IncludeOnlyGenre(Track? t)
+    {
+        if (t == null) return;
+        var keys = t.GenreKeys.ToHashSet();
+        _main.SetGenreStates(g => keys.Contains(g.Key) ? GenreState.Include : GenreState.Neutral);
+    }
+
+    [RelayCommand]
+    private void ShowArtist(Track? t)
+    {
+        if (t == null) return;
+        ArtistFilter = "";
+        SelectedArtist = _allArtists.FirstOrDefault(a => a.Name.Equals(t.EffectiveAlbumArtist, StringComparison.OrdinalIgnoreCase));
+    }
+
+    [RelayCommand]
+    private void OpenFolder(Track? t)
+    {
+        if (t == null || !File.Exists(t.Path)) return;
+        System.Diagnostics.Process.Start("explorer.exe", $"/select,\"{t.Path}\"");
+    }
+
+    // ------------------------------------------------------------------ scan
+
+    [RelayCommand]
+    private async Task RescanAsync()
+    {
+        // Any full scan (manual or automatic) can be stopped with the same button.
+        if (IsScanning) { _main.LibraryService.CancelFullScan(); return; }
+        if (_main.Settings.LibraryRoots.Count == 0)
+        {
+            MessageBox.Show("Add at least one music folder in Settings first.", "Phone Filler");
+            _main.SelectedTab = 3;
+            return;
+        }
+        _scanCts = new CancellationTokenSource();
+        try
+        {
+            // Progress and the reload after changes arrive through LibraryService events.
+            var r = await _main.LibraryService.RescanAllAsync(null, _scanCts.Token);
+            if (r == null)
+            {
+                ScanText = "Scan stopped (progress so far is saved).";
+                await _main.ReloadLibraryAsync();
+                return;
+            }
+            ScanText = $"Scanned {r.FilesSeen:N0} files in {r.Elapsed.TotalSeconds:0}s: {r.Added:N0} new, {r.Updated:N0} changed, {r.Removed:N0} removed" +
+                       (r.Failed > 0 ? $", {r.Failed:N0} without readable tags" : "");
+        }
+        catch (Exception ex)
+        {
+            ScanText = "Scan failed: " + ex.Message;
+        }
+    }
+}

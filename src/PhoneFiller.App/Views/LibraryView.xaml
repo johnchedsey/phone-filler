@@ -1,0 +1,198 @@
+<UserControl x:Class="PhoneFiller.App.Views.LibraryView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="clr-namespace:PhoneFiller.App.ViewModels"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             mc:Ignorable="d" d:DataContext="{d:DesignInstance vm:LibraryViewModel}">
+    <Grid Margin="10">
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="290" MinWidth="200"/>
+            <ColumnDefinition Width="6"/>
+            <ColumnDefinition Width="*"/>
+        </Grid.ColumnDefinitions>
+
+        <!-- Facets -->
+        <Grid Grid.Column="0">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="*"/>
+                <RowDefinition Height="6"/>
+                <RowDefinition Height="1.4*"/>
+                <RowDefinition Height="6"/>
+                <RowDefinition Height="0.8*"/>
+            </Grid.RowDefinitions>
+
+            <Border Grid.Row="0" Style="{StaticResource Card}" Margin="0" Padding="8">
+                <DockPanel>
+                    <DockPanel DockPanel.Dock="Top" Margin="0,0,0,4">
+                        <Button DockPanel.Dock="Right" Content="Clear" Command="{Binding ClearGenresCommand}" Margin="0" Padding="6,0"/>
+                        <TextBlock Text="Genres" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                    </DockPanel>
+                    <TextBlock DockPanel.Dock="Top" Style="{StaticResource Hint}" Text="Click to cycle: ✓ include only · ✕ exclude · blank = no filter. Applies to the library view and to transfers." Margin="0,0,0,4"/>
+                    <TextBox DockPanel.Dock="Top" Text="{Binding GenreSearch, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,0,4" ToolTip="Filter genre list"/>
+                    <ListBox ItemsSource="{Binding GenreView}" BorderThickness="0" HorizontalContentAlignment="Stretch"
+                             VirtualizingPanel.IsVirtualizing="True" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                        <ListBox.ItemTemplate>
+                            <DataTemplate DataType="{x:Type vm:GenreFacet}">
+                                <Button Command="{Binding CycleCommand}" HorizontalContentAlignment="Stretch" Background="Transparent" BorderThickness="0" Padding="2" Margin="0">
+                                    <DockPanel>
+                                        <TextBlock DockPanel.Dock="Right" Text="{Binding Count, StringFormat=N0}" Foreground="{StaticResource Muted}" Margin="6,0,0,0"/>
+                                        <Border Width="18" Height="18" CornerRadius="3" BorderThickness="1" BorderBrush="{StaticResource Border}" Margin="0,0,6,0">
+                                            <Border.Style>
+                                                <Style TargetType="Border">
+                                                    <Setter Property="Background" Value="White"/>
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding State}" Value="Include">
+                                                            <Setter Property="Background" Value="#DCFCE7"/>
+                                                        </DataTrigger>
+                                                        <DataTrigger Binding="{Binding State}" Value="Exclude">
+                                                            <Setter Property="Background" Value="#FEE2E2"/>
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </Border.Style>
+                                            <TextBlock Text="{Binding Marker}" HorizontalAlignment="Center" VerticalAlignment="Center" FontWeight="Bold"/>
+                                        </Border>
+                                        <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis"/>
+                                    </DockPanel>
+                                </Button>
+                            </DataTemplate>
+                        </ListBox.ItemTemplate>
+                    </ListBox>
+                </DockPanel>
+            </Border>
+            <GridSplitter Grid.Row="1" HorizontalAlignment="Stretch" Background="Transparent"/>
+
+            <Border Grid.Row="2" Style="{StaticResource Card}" Margin="0" Padding="8">
+                <DockPanel>
+                    <DockPanel DockPanel.Dock="Top" Margin="0,0,0,4">
+                        <Button DockPanel.Dock="Right" Content="All" Command="{Binding ClearFiltersCommand}" Margin="0" Padding="6,0" ToolTip="Clear artist, album and search filters"/>
+                        <TextBlock Text="Artists" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                    </DockPanel>
+                    <TextBox DockPanel.Dock="Top" Text="{Binding ArtistFilter, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,0,4" ToolTip="Filter artists"/>
+                    <ListBox ItemsSource="{Binding Artists}" SelectedItem="{Binding SelectedArtist}" BorderThickness="0" HorizontalContentAlignment="Stretch"
+                             VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling">
+                        <ListBox.ItemTemplate>
+                            <DataTemplate DataType="{x:Type vm:ArtistFacet}">
+                                <DockPanel>
+                                    <TextBlock DockPanel.Dock="Right" Foreground="{StaticResource Muted}" Margin="6,0,0,0">
+                                        <Run Text="{Binding Albums, Mode=OneWay}"/>
+                                        <Run Text="alb ·"/>
+                                        <Run Text="{Binding Tracks, Mode=OneWay}"/>
+                                    </TextBlock>
+                                    <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis"/>
+                                </DockPanel>
+                            </DataTemplate>
+                        </ListBox.ItemTemplate>
+                    </ListBox>
+                </DockPanel>
+            </Border>
+            <GridSplitter Grid.Row="3" HorizontalAlignment="Stretch" Background="Transparent"/>
+
+            <Border Grid.Row="4" Style="{StaticResource Card}" Margin="0" Padding="8">
+                <DockPanel>
+                    <TextBlock DockPanel.Dock="Top" Text="Albums" FontWeight="SemiBold" Margin="0,0,0,4"/>
+                    <ListBox ItemsSource="{Binding Albums}" SelectedItem="{Binding SelectedAlbum}" DisplayMemberPath="Display" BorderThickness="0"/>
+                </DockPanel>
+            </Border>
+        </Grid>
+
+        <GridSplitter Grid.Column="1" HorizontalAlignment="Stretch" Background="Transparent"/>
+
+        <!-- Grid -->
+        <DockPanel Grid.Column="2">
+            <DockPanel DockPanel.Dock="Top" Margin="0,0,0,8">
+                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                    <TextBlock Text="Group by" VerticalAlignment="Center" Margin="12,0,6,0"/>
+                    <ComboBox ItemsSource="{x:Static vm:LibraryViewModel.GroupOptions}" SelectedItem="{Binding GroupBy}" Width="120" Margin="0,0,12,0"/>
+                    <Button Command="{Binding RescanCommand}" Margin="0">
+                        <Button.Style>
+                            <Style TargetType="Button" BasedOn="{StaticResource PrimaryButton}">
+                                <Setter Property="Content" Value="Rescan library"/>
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding IsScanning}" Value="True">
+                                        <Setter Property="Content" Value="Stop scan"/>
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Button.Style>
+                    </Button>
+                </StackPanel>
+                <TextBlock Text="🔍" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                <TextBox Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged}" ToolTip="Search artist, album, title, genre, year, filename (all words must match)"/>
+            </DockPanel>
+
+            <StackPanel DockPanel.Dock="Top" Margin="0,0,0,8" Visibility="{Binding IsScanning, Converter={StaticResource BoolToVis}}">
+                <ProgressBar Height="6" Value="{Binding ScanPercent}" Maximum="100"/>
+            </StackPanel>
+
+            <StackPanel DockPanel.Dock="Bottom" Margin="0,6,0,0">
+                <DockPanel>
+                    <TextBlock DockPanel.Dock="Right" Text="{Binding ScanText}" Foreground="{StaticResource Muted}"/>
+                    <TextBlock Text="{Binding Status}"/>
+                </DockPanel>
+                <!-- Automatic updates: "Watching D:\Music · Auto-updated 2 min ago: +14 added, −3 removed" -->
+                <TextBlock Foreground="{StaticResource Muted}" FontSize="11.5" Margin="0,2,0,0" TextTrimming="CharacterEllipsis">
+                    <Run Text="⟳"/>
+                    <Run Text="{Binding WatchStatus, Mode=OneWay}"/>
+                    <Run Text="{Binding AutoUpdateText, Mode=OneWay}"/>
+                </TextBlock>
+            </StackPanel>
+
+            <DataGrid x:Name="TrackGrid" ItemsSource="{Binding Rows}" Sorting="Grid_Sorting" CanUserSortColumns="True" Background="White"
+                      MouseDoubleClick="Grid_MouseDoubleClick">
+                <DataGrid.GroupStyle>
+                    <GroupStyle>
+                        <GroupStyle.HeaderTemplate>
+                            <DataTemplate>
+                                <Border Background="#EEF2FF" Padding="6,3">
+                                    <TextBlock FontWeight="SemiBold">
+                                        <Run Text="{Binding Name, Mode=OneWay}"/>
+                                        <Run Text=" · " Foreground="{StaticResource Muted}"/>
+                                        <Run Text="{Binding ItemCount, Mode=OneWay}" Foreground="{StaticResource Muted}"/>
+                                    </TextBlock>
+                                </Border>
+                            </DataTemplate>
+                        </GroupStyle.HeaderTemplate>
+                    </GroupStyle>
+                </DataGrid.GroupStyle>
+                <DataGrid.ContextMenu>
+                    <ContextMenu>
+                        <MenuItem Header="Add artist quota (5 tracks)"
+                                  Command="{Binding PlacementTarget.DataContext.AddQuotaCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
+                                  CommandParameter="{Binding PlacementTarget.SelectedItem, RelativeSource={RelativeSource AncestorType=ContextMenu}}"/>
+                        <MenuItem Header="Show this artist"
+                                  Command="{Binding PlacementTarget.DataContext.ShowArtistCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
+                                  CommandParameter="{Binding PlacementTarget.SelectedItem, RelativeSource={RelativeSource AncestorType=ContextMenu}}"/>
+                        <Separator/>
+                        <MenuItem Header="Exclude this genre"
+                                  Command="{Binding PlacementTarget.DataContext.ExcludeGenreCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
+                                  CommandParameter="{Binding PlacementTarget.SelectedItem, RelativeSource={RelativeSource AncestorType=ContextMenu}}"/>
+                        <MenuItem Header="Include only this genre"
+                                  Command="{Binding PlacementTarget.DataContext.IncludeOnlyGenreCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
+                                  CommandParameter="{Binding PlacementTarget.SelectedItem, RelativeSource={RelativeSource AncestorType=ContextMenu}}"/>
+                        <Separator/>
+                        <MenuItem Header="Show in Explorer"
+                                  Command="{Binding PlacementTarget.DataContext.OpenFolderCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
+                                  CommandParameter="{Binding PlacementTarget.SelectedItem, RelativeSource={RelativeSource AncestorType=ContextMenu}}"/>
+                    </ContextMenu>
+                </DataGrid.ContextMenu>
+                <DataGrid.Columns>
+                    <DataGridTextColumn Header="Album artist" Binding="{Binding EffectiveAlbumArtist, Mode=OneTime}" SortMemberPath="AlbumArtist" Width="160" SortDirection="Ascending"/>
+                    <DataGridTextColumn Header="Artist" Binding="{Binding Artist, Mode=OneTime}" SortMemberPath="Artist" Width="150"/>
+                    <DataGridTextColumn Header="Year" Binding="{Binding Year, Mode=OneTime}" SortMemberPath="Year" Width="50"/>
+                    <DataGridTextColumn Header="Album" Binding="{Binding Album, Mode=OneTime}" SortMemberPath="Album" Width="180"/>
+                    <DataGridTextColumn Header="#" Binding="{Binding DiscTrack, Mode=OneTime}" SortMemberPath="DiscTrack" Width="44"/>
+                    <DataGridTextColumn Header="Title" Binding="{Binding Title, Mode=OneTime}" SortMemberPath="Title" Width="220"/>
+                    <DataGridTextColumn Header="Genre" Binding="{Binding Genre, Mode=OneTime}" SortMemberPath="Genre" Width="110"/>
+                    <DataGridTextColumn Header="Length" Binding="{Binding Duration, Mode=OneTime, Converter={StaticResource Duration}}" SortMemberPath="Duration" Width="58"/>
+                    <DataGridTextColumn Header="Format" Binding="{Binding Format, Mode=OneTime}" SortMemberPath="Format" Width="56"/>
+                    <DataGridTextColumn Header="kbps" Binding="{Binding Bitrate, Mode=OneTime}" SortMemberPath="Bitrate" Width="50"/>
+                    <DataGridTextColumn Header="Size" Binding="{Binding Size, Mode=OneTime, Converter={StaticResource Bytes}}" SortMemberPath="Size" Width="70"/>
+                    <DataGridTextColumn Header="Added" Binding="{Binding DateAdded, Mode=OneTime, StringFormat=yyyy-MM-dd}" SortMemberPath="DateAdded" Width="80"/>
+                    <DataGridTextColumn Header="Path" Binding="{Binding Path, Mode=OneTime}" SortMemberPath="Path" Width="500"/>
+                </DataGrid.Columns>
+            </DataGrid>
+        </DockPanel>
+    </Grid>
+</UserControl>

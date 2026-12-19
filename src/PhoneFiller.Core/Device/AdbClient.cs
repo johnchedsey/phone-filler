@@ -1,0 +1,263 @@
+using System.Buffers.Binary;
+using System.Collections.Concurrent;
+using System.Globalization;
+using System.Net.Sockets;
+using System.Text;
+
+namespace PhoneFiller.Core.Device;
+
+/// <summary>
+/// Minimal client for the adb server's wire protocol (tcp 127.0.0.1:5037): host services,
+/// shell, and the sync service (push with byte progress, stat). The adb server itself is
+/// started by <see cref="AdbCli"/>.
+/// </summary>
+public sealed class AdbClient(string host = "127.0.0.1", int port = 5037) : IDeviceClient
+{
+    private const int SyncChunk = 64 * 1024;
+    private readonly ConcurrentDictionary<string, string> _hardwareIds = new();
+
+    // ------------------------------------------------------------------ host services
+
+    public async Task<IReadOnlyList<DeviceInfo>> ListDevicesAsync(CancellationToken ct = default)
+    {
+        await using var s = await ConnectAsync(ct);
+        await SendRequestAsync(s, "host:devices-l", ct);
+        var text = await ReadHexStringAsync(s, ct);
+        var list = new List<DeviceInfo>();
+        foreach (var line in text.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            var parts = line.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+            if (parts.Length < 2) continue;
+            var serial = parts[0];
+            var model = parts.FirstOrDefault(p => p.StartsWith("model:"))?["model:".Length..].Replace('_', ' ') ?? serial;
+            var isWifi = serial.Contains(':') || serial.Contains("._adb-tls-connect.");
+            list.Add(new DeviceInfo(serial, parts[1], model, isWifi));
+        }
+        return list;
+    }
+
+    public async Task<string> GetHardwareIdAsync(string serial, CancellationToken ct = default)
+    {
+        if (_hardwareIds.TryGetValue(serial, out var id)) return id;
+        foreach (var cmd in new[] { "getprop ro.serialno", "getprop ro.boot.serialno", "settings get secure android_id" })
+        {
+            var v = (await ShellAsync(serial, cmd, ct)).Trim();
+            if (v.Length > 0 && v != "null" && !v.Contains(' ') && v != "unknown")
+                return _hardwareIds[serial] = v;
+        }
+        return _hardwareIds[serial] = serial;
+    }
+
+    // ------------------------------------------------------------------ shell based
+
+    public async Task<string> ShellAsync(string serial, string command, CancellationToken ct = default)
+    {
+        await using var s = await OpenTransportAsync(serial, ct);
+        await SendRequestAsync(s, "shell:" + command, ct);
+        using var ms = new MemoryStream();
+        await s.CopyToAsync(ms, ct);
+        return Encoding.UTF8.GetString(ms.ToArray()).Replace("\r\n", "\n");
+    }
+
+    /// <summary>Runs a command and throws if its exit code is non-zero.</summary>
+    private async Task<string> ShellCheckedAsync(string serial, string command, CancellationToken ct)
+    {
+        var output = await ShellAsync(serial, command + " 2>&1; echo \"__RC=$?\"", ct);
+        var idx = output.LastIndexOf("__RC=", StringComparison.Ordinal);
+        if (idx < 0) throw new DeviceException($"No exit code from device for: {command}");
+        var rc = output[(idx + 5)..].Trim();
+        var body = output[..idx].Trim();
+        if (rc != "0") throw new DeviceException($"Device command failed ({rc}): {command}\n{body}");
+        return body;
+    }
+
+    public async Task<IReadOnlyList<RemoteEntry>> ListDirectoryAsync(string serial, string path, CancellationToken ct = default)
+    {
+        var dir = RemotePath.Normalize(path);
+        var output = await ShellAsync(serial,
+            $"find {RemotePath.Quote(dir.TrimEnd('/') + "/")} -mindepth 1 -maxdepth 1 -exec stat -c '%F|%s|%n' {{}} + 2>/dev/null", ct);
+        var list = new List<RemoteEntry>();
+        foreach (var line in output.Split('\n', StringSplitOptions.RemoveEmptyEntries))
+        {
+            var p = line.Split('|', 3);
+            if (p.Length < 3) continue;
+            var full = RemotePath.Normalize(p[2]);
+            var isDir = p[0].Contains("directory") || p[0].Contains("symbolic link");
+            long.TryParse(p[1], out var size);
+            list.Add(new RemoteEntry(RemotePath.FileName(full), full, isDir, size));
+        }
+        return list.OrderByDescending(e => e.IsDirectory).ThenBy(e => e.Name, StringComparer.OrdinalIgnoreCase).ToList();
+    }
+
+    public async Task<IReadOnlyList<RemoteEntry>> ListFilesRecursiveAsync(string serial, string path, CancellationToken ct = default)
+    {
+        var dir = RemotePath.Normalize(path);
+        var output = await ShellAsync(serial,
+            $"find {RemotePath.Quote(dir.TrimEnd('/') + "/")} -type f -exec stat -c '%s|%n' {{}} + 2>/dev/null", ct);
+        var list = new List<RemoteEntry>();
+        foreach (var line in output.Split('\n', StringSplitOptions.RemoveEmptyEntries))
+        {
+            var bar = line.IndexOf('|');
+            if (bar <= 0 || !long.TryParse(line[..bar], out var size)) continue;
+            var full = RemotePath.Normalize(line[(bar + 1)..]);
+            list.Add(new RemoteEntry(RemotePath.FileName(full), full, false, size));
+        }
+        return list;
+    }
+
+    public async Task<long> GetFreeSpaceAsync(string serial, string path, CancellationToken ct = default)
+    {
+        var q = RemotePath.Quote(RemotePath.Normalize(path));
+        var output = (await ShellAsync(serial, $"stat -f -c '%a %S' {q} 2>/dev/null", ct)).Trim();
+        var p = output.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        if (p.Length == 2 && long.TryParse(p[0], out var blocks) && long.TryParse(p[1], out var bs))
+            return blocks * bs;
+
+        // Fallback: df -k, "Available" is the 4th column of the last line.
+        var df = (await ShellAsync(serial, $"df -k {q}", ct)).Split('\n', StringSplitOptions.RemoveEmptyEntries);
+        var cols = df.Length > 1 ? df[^1].Split(' ', StringSplitOptions.RemoveEmptyEntries) : [];
+        if (cols.Length >= 4 && long.TryParse(cols[3], out var kb)) return kb * 1024;
+        throw new DeviceException("Could not read free space on device: " + output);
+    }
+
+    public Task MakeDirectoryAsync(string serial, string path, CancellationToken ct = default) =>
+        ShellCheckedAsync(serial, $"mkdir -p {RemotePath.Quote(RemotePath.Normalize(path))}", ct);
+
+    public Task MoveAsync(string serial, string from, string to, CancellationToken ct = default) =>
+        ShellCheckedAsync(serial, $"mv -f {RemotePath.Quote(RemotePath.Normalize(from))} {RemotePath.Quote(RemotePath.Normalize(to))}", ct);
+
+    public Task DeleteAsync(string serial, string path, CancellationToken ct = default) =>
+        ShellCheckedAsync(serial, $"rm -rf {RemotePath.Quote(RemotePath.Normalize(path))}", ct);
+
+    // ------------------------------------------------------------------ sync service
+
+    public async Task<long?> GetFileSizeAsync(string serial, string path, CancellationToken ct = default)
+    {
+        await using var s = await OpenSyncAsync(serial, ct);
+        var pathBytes = Encoding.UTF8.GetBytes(RemotePath.Normalize(path));
+        await WriteSyncHeaderAsync(s, "STAT", pathBytes.Length, ct);
+        await s.WriteAsync(pathBytes, ct);
+        var resp = new byte[16];
+        await s.ReadExactlyAsync(resp, ct);
+        if (Encoding.ASCII.GetString(resp, 0, 4) != "STAT") throw new DeviceException("Bad STAT response");
+        var mode = BinaryPrimitives.ReadUInt32LittleEndian(resp.AsSpan(4));
+        var size = BinaryPrimitives.ReadUInt32LittleEndian(resp.AsSpan(8));
+        await WriteSyncHeaderAsync(s, "QUIT", 0, ct);
+        return mode == 0 ? null : size; // STAT v1 is 32-bit; fine for audio files.
+    }
+
+    public async Task PushFileAsync(string serial, string localPath, string remotePath, IProgress<long>? bytesSent, CancellationToken ct = default)
+    {
+        await using var file = new FileStream(localPath, FileMode.Open, FileAccess.Read, FileShare.Read, SyncChunk, useAsync: true);
+        await using var s = await OpenSyncAsync(serial, ct);
+
+        var spec = Encoding.UTF8.GetBytes(RemotePath.Normalize(remotePath) + ",33188"); // 0100644 regular file
+        if (spec.Length > 1024) throw new DeviceException("Remote path too long: " + remotePath);
+        await WriteSyncHeaderAsync(s, "SEND", spec.Length, ct);
+        await s.WriteAsync(spec, ct);
+
+        var buffer = new byte[SyncChunk];
+        long total = 0;
+        int n;
+        while ((n = await file.ReadAsync(buffer, ct)) > 0)
+        {
+            await WriteSyncHeaderAsync(s, "DATA", n, ct);
+            await s.WriteAsync(buffer.AsMemory(0, n), ct);
+            total += n;
+            bytesSent?.Report(total);
+        }
+        var mtime = (int)new DateTimeOffset(File.GetLastWriteTimeUtc(localPath)).ToUnixTimeSeconds();
+        await WriteSyncHeaderAsync(s, "DONE", mtime, ct);
+
+        var resp = new byte[8];
+        await s.ReadExactlyAsync(resp, ct);
+        var id = Encoding.ASCII.GetString(resp, 0, 4);
+        if (id == "FAIL")
+        {
+            var len = BinaryPrimitives.ReadInt32LittleEndian(resp.AsSpan(4));
+            var msg = new byte[len];
+            await s.ReadExactlyAsync(msg, ct);
+            throw new DeviceException("Push failed: " + Encoding.UTF8.GetString(msg));
+        }
+        if (id != "OKAY") throw new DeviceException("Unexpected push response: " + id);
+        await WriteSyncHeaderAsync(s, "QUIT", 0, ct);
+    }
+
+    // ------------------------------------------------------------------ plumbing
+
+    private async Task<NetworkStream> ConnectAsync(CancellationToken ct)
+    {
+        var socket = new Socket(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp) { NoDelay = true };
+        try
+        {
+            await socket.ConnectAsync(host, port, ct);
+        }
+        catch (SocketException ex)
+        {
+            socket.Dispose();
+            throw new DeviceException("adb server is not running (is adb installed?)", ex);
+        }
+        return new NetworkStream(socket, ownsSocket: true);
+    }
+
+    private async Task<NetworkStream> OpenTransportAsync(string serial, CancellationToken ct)
+    {
+        var s = await ConnectAsync(ct);
+        try
+        {
+            await SendRequestAsync(s, "host:transport:" + serial, ct);
+            return s;
+        }
+        catch
+        {
+            await s.DisposeAsync();
+            throw;
+        }
+    }
+
+    private async Task<NetworkStream> OpenSyncAsync(string serial, CancellationToken ct)
+    {
+        var s = await OpenTransportAsync(serial, ct);
+        try
+        {
+            await SendRequestAsync(s, "sync:", ct);
+            return s;
+        }
+        catch
+        {
+            await s.DisposeAsync();
+            throw;
+        }
+    }
+
+    private static async Task SendRequestAsync(Stream s, string request, CancellationToken ct)
+    {
+        var payload = Encoding.UTF8.GetBytes(request);
+        var msg = Encoding.ASCII.GetBytes(payload.Length.ToString("X4")).Concat(payload).ToArray();
+        await s.WriteAsync(msg, ct);
+        var status = new byte[4];
+        await s.ReadExactlyAsync(status, ct);
+        var st = Encoding.ASCII.GetString(status);
+        if (st == "OKAY") return;
+        if (st == "FAIL") throw new DeviceException(await ReadHexStringAsync(s, ct));
+        throw new DeviceException($"Unexpected adb response '{st}' to {request}");
+    }
+
+    private static async Task<string> ReadHexStringAsync(Stream s, CancellationToken ct)
+    {
+        var lenBytes = new byte[4];
+        await s.ReadExactlyAsync(lenBytes, ct);
+        var len = int.Parse(Encoding.ASCII.GetString(lenBytes), NumberStyles.HexNumber);
+        var data = new byte[len];
+        await s.ReadExactlyAsync(data, ct);
+        return Encoding.UTF8.GetString(data);
+    }
+
+    private static async Task WriteSyncHeaderAsync(Stream s, string id, int value, CancellationToken ct)
+    {
+        var buf = new byte[8];
+        Encoding.ASCII.GetBytes(id, buf);
+        BinaryPrimitives.WriteInt32LittleEndian(buf.AsSpan(4), value);
+        await s.WriteAsync(buf, ct);
+    }
+}

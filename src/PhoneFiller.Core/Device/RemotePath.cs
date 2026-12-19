@@ -1,0 +1,78 @@
+using System.Text;
+
+namespace PhoneFiller.Core.Device;
+
+/// <summary>Path rules for the phone side (always '/'-separated, case-insensitive on Android shared storage).</summary>
+public static class RemotePath
+{
+    public const string InternalStorage = "/storage/emulated/0";
+    private const int MaxSegment = 120;
+
+    /// <summary>Canonical form: forward slashes, no trailing slash, aliases (/sdcard etc.) mapped to /storage/emulated/0.</summary>
+    public static string Normalize(string path)
+    {
+        var p = path.Replace('\\', '/').Trim();
+        while (p.Contains("//")) p = p.Replace("//", "/");
+        if (p.Length > 1) p = p.TrimEnd('/');
+        foreach (var alias in new[] { "/sdcard", "/storage/self/primary", "/mnt/sdcard" })
+        {
+            if (p.Equals(alias, StringComparison.OrdinalIgnoreCase)) return InternalStorage;
+            if (p.StartsWith(alias + "/", StringComparison.OrdinalIgnoreCase)) return InternalStorage + p[alias.Length..];
+        }
+        return p;
+    }
+
+    public static bool IsSameOrInside(string path, string parent)
+    {
+        var a = Normalize(path);
+        var b = Normalize(parent);
+        return a.Equals(b, StringComparison.OrdinalIgnoreCase) ||
+               a.StartsWith(b.TrimEnd('/') + "/", StringComparison.OrdinalIgnoreCase);
+    }
+
+    public static bool Overlaps(string a, string b) => IsSameOrInside(a, b) || IsSameOrInside(b, a);
+
+    public static string Combine(params string[] parts)
+    {
+        var sb = new StringBuilder();
+        foreach (var part in parts)
+        {
+            if (string.IsNullOrEmpty(part)) continue;
+            if (sb.Length > 0 && sb[^1] != '/') sb.Append('/');
+            sb.Append(sb.Length > 0 ? part.TrimStart('/') : part);
+        }
+        return sb.ToString();
+    }
+
+    public static string Parent(string path)
+    {
+        var p = Normalize(path);
+        var i = p.LastIndexOf('/');
+        return i <= 0 ? "/" : p[..i];
+    }
+
+    public static string FileName(string path)
+    {
+        var p = Normalize(path);
+        return p[(p.LastIndexOf('/') + 1)..];
+    }
+
+    /// <summary>Makes one path segment safe for Android shared storage (FAT-like name rules).</summary>
+    public static string SanitizeSegment(string? name, string fallback = "_")
+    {
+        if (string.IsNullOrWhiteSpace(name)) return fallback;
+        var sb = new StringBuilder(name.Length);
+        foreach (var ch in name)
+            sb.Append(ch < 32 || "\\/:*?\"<>|".Contains(ch) ? '_' : ch);
+        var s = sb.ToString().Trim().TrimEnd('.', ' ');
+        if (s.Length > MaxSegment)
+        {
+            var ext = Path.GetExtension(s);
+            s = ext.Length is > 0 and < 10 ? s[..(MaxSegment - ext.Length)].TrimEnd() + ext : s[..MaxSegment].TrimEnd();
+        }
+        return s.Length == 0 || s is "." or ".." ? fallback : s;
+    }
+
+    /// <summary>Single-quotes a string for the Android (toybox/mksh) shell.</summary>
+    public static string Quote(string s) => "'" + s.Replace("'", "'\\''") + "'";
+}

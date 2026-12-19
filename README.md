@@ -174,3 +174,7 @@ dotnet test
 - Windows only.
 - ADB only (no MTP). The phone needs USB debugging turned on.
 - The Explorer entries use the classic context menu, so on Windows 11 they are under "Show more options".
+
+## License
+
+[MIT](LICENSE)

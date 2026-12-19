@@ -193,11 +193,9 @@ dotnet publish src/PhoneFiller.App -c Release -r win-x64 --self-contained -p:Pub
 v1 was built 2026-12-19. All unit tests pass. The UI has been exercised on a synthetic library of 57k tracks. The adb
 download and server start have been tested, along with device listing over the wire protocol (no phone attached). **Still to
 verify on hardware:**
-- folder browsing (toybox `find`/`stat` output)
-- push speed
+- push speed (pushes work; throughput not measured)
 - disconnect detection while a push is in flight
-- `stat -f` free-space parsing
-- the WiFi flow: code pairing with the address found automatically, auto-connect after pairing, auto-reconnect after Wireless debugging restarts, and USB → WiFi
+- the WiFi flow: code pairing with the address found automatically, auto-connect after pairing, and USB → WiFi
 - whether `MEDIA_SCANNER_SCAN_FILE` on a directory makes new files appear in the phone's player
 
 Known limit: sync STAT v1 reports sizes as 32-bit, which is fine for audio files.
@@ -207,3 +205,6 @@ temp library. The user confirmed that tray-menu **Quit** works.
 
 QR pairing worked on the user's phone on 2026-12-19, so the `phonefiller-…` service name is accepted. Scanning with the
 Camera app instead fails with "incorrect Wi-Fi password" (it reads the code as a WiFi network); the Phone page warns about this.
+
+Verified on the user's Pixel 7 Pro over WiFi (2026-12-19): folder browsing (toybox `find`/`stat`), `stat -f` free space,
+auto-reconnect on app start, and a real push (Library **Send to phone**, v0.5.0: sync SEND to `.partial`, size check, `mv`).

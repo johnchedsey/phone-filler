@@ -182,11 +182,13 @@ verify on hardware:**
 - push speed
 - disconnect detection while a push is in flight
 - `stat -f` free-space parsing
-- the WiFi flow: QR pairing (does the phone accept a `phonefiller-…` service name?), code pairing with the address found
-  automatically, auto-connect after pairing, auto-reconnect after Wireless debugging restarts, and USB → WiFi
+- the WiFi flow: code pairing with the address found automatically, auto-connect after pairing, auto-reconnect after Wireless debugging restarts, and USB → WiFi
 - whether `MEDIA_SCANNER_SCAN_FILE` on a directory makes new files appear in the phone's player
 
 Known limit: sync STAT v1 reports sizes as 32-bit, which is fine for audio files.
 
 Library watching, tray, single instance, `--background` and the Run-key toggle were tested by hand on 2026-12-19 with a
 temp library. The user confirmed that tray-menu **Quit** works.
+
+QR pairing worked on the user's phone on 2026-12-19, so the `phonefiller-…` service name is accepted. Scanning with the
+Camera app instead fails with "incorrect Wi-Fi password" (it reads the code as a WiFi network); the Phone page warns about this.

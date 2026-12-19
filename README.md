@@ -78,8 +78,10 @@ a large library this takes a while; later scans only re-read files whose size or
 
 The **Phone** page walks through it in three steps:
 1. On the phone, turn on **Developer options → Wireless debugging**. The page's "How?" link explains where to find it.
-2. Click **Show pairing QR code**. On the phone, tap **Pair device with QR code** and scan it. That's the whole pairing;
-   there's nothing to type. If the camera won't read the screen, use **Pair with a 6-digit code instead**. Phone Filler
+2. Click **Show pairing QR code**. On the phone, open **Settings → System → Developer options → Wireless debugging**,
+   tap **Pair device with QR code**, and scan it with the scanner that opens. That's the whole pairing; there's nothing
+   to type. Don't scan it with the Camera app, Google Lens or the Quick Settings QR scanner: they read it as a WiFi
+   network and report a wrong WiFi password. If the camera won't read the screen, use **Pair with a 6-digit code instead**. Phone Filler
    finds the phone's address itself, so you only type the code.
 3. Phone Filler connects right after pairing. From then on it reconnects by itself whenever the phone is on the same WiFi
    with Wireless debugging on, even though the phone picks a new port each time.

@@ -56,7 +56,8 @@ dotnet publish src/PhoneFiller.App -c Release -r win-x64 --self-contained -p:Pub
   `$env:Path = [Environment]::GetEnvironmentVariable('Path','Machine') + ';' + [Environment]::GetEnvironmentVariable('Path','User')`.
 - If a WPF build fails with "MainWindow.g.cs could not be found", delete `src/PhoneFiller.App/obj` and rebuild.
 - To test against a throwaway library, set `PHONEFILLER_DATA=<folder>` before launching. The app then uses that folder
-  instead of `%LOCALAPPDATA%\PhoneFiller`, and it does not touch the start-with-Windows Run key on startup.
+  instead of `%LOCALAPPDATA%\PhoneFiller`, and it does not touch the start-with-Windows Run key on startup. It also gets its
+  own single-instance mutex and pipe, so a test copy can run next to the user's real one (in the tray).
 - Only one main instance runs per user. Before republishing, check that `publish\PhoneFiller.exe` isn't running (it may
   be in the tray), because a running exe can't be overwritten.
 
@@ -147,6 +148,9 @@ dotnet publish src/PhoneFiller.App -c Release -r win-x64 --self-contained -p:Pub
 - Library grid with 50k+ rows:
   - Sorting is done in the VM with LINQ (`LibraryView.Grid_Sorting` sets `e.Handled`); WPF's own sorting is too slow.
   - Row virtualization stays on.
+  - Columns can be hidden from the **Columns ▾** button or by right-clicking a column heading (`LibraryView.BuildColumnMenu`).
+    Hidden columns are saved in `AppSettings.HiddenLibraryColumns`, keyed by each column's `SortMemberPath`, so a new
+    column needs a unique one. At least one column always stays visible.
   - **Column virtualization is off and columns have fixed widths.** With a star column, or with column virtualization on,
     the grid rendered squashed or blank.
 - WPF projects lack `System.IO` in implicit usings; see `src/PhoneFiller.App/GlobalUsings.cs`.

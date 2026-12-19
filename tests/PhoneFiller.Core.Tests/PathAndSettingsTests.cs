@@ -54,16 +54,40 @@ public class PathAndSettingsTests
     public void Settings_round_trip()
     {
         var path = Path.Combine(Path.GetTempPath(), $"pf-settings-{Guid.NewGuid():N}.json");
-        var s = new AppSettings { LibraryRoots = [@"D:\Music"], ReserveGb = 2 };
+        var s = new AppSettings { LibraryRoots = [@"D:\Music"], ReserveGb = 2, MainWindow = new(-1700, 40, -100, 1000, true),
+            HiddenLibraryColumns = ["Path", "Bitrate"] };
         s.Current.Quotas.Add(new("Radiohead", 5));
         s.ForDevice("HW1").TargetFolder = "/sdcard/Music/Random";
         SettingsStore.Save(s, path);
+        var json = File.ReadAllText(path);
         var back = SettingsStore.Load(path);
         File.Delete(path);
         Assert.Equal(@"D:\Music", back.LibraryRoots.Single());
         Assert.Equal("Radiohead", back.Current.Quotas.Single().Artist);
         Assert.Equal("/sdcard/Music/Random", back.Devices["HW1"].TargetFolder);
+        Assert.Equal(new WindowBounds(-1700, 40, -100, 1000, true), back.MainWindow); // negative = monitor left of the main one
+        Assert.DoesNotContain("IsUsable", json);
+        Assert.Equal(["Path", "Bitrate"], back.HiddenLibraryColumns);
     }
+
+    [Fact]
+    public void Older_settings_without_window_bounds_still_load()
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"pf-settings-{Guid.NewGuid():N}.json");
+        File.WriteAllText(path, """{ "LibraryRoots": ["D:\\Music"], "TrayHintShown": true }""");
+        var back = SettingsStore.Load(path);
+        File.Delete(path);
+        Assert.Null(back.MainWindow);
+        Assert.Empty(back.HiddenLibraryColumns); // every column shown
+        Assert.Equal(@"D:\Music", back.LibraryRoots.Single());
+    }
+
+    [Theory]
+    [InlineData(0, 0, 1320, 820, true)]
+    [InlineData(0, 0, 100, 820, false)] // collapsed width: fall back to the default size
+    [InlineData(0, 0, 1320, 0, false)]
+    public void Window_bounds_sanity(int l, int t, int r, int b, bool usable) =>
+        Assert.Equal(usable, new WindowBounds(l, t, r, b, false).IsUsable);
 
     [Theory]
     [InlineData("01 - Title", "Title")]

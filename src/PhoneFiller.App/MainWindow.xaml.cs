@@ -14,10 +14,19 @@ public partial class MainWindow : Window
         Title = $"Phone Filler v{Core.AppVersion.Current}";
         _vm = vm;
         DataContext = _vm;
+        // Reopen where it was last closed; the first time, centred at the default size.
+        if (_vm.Settings.MainWindow is { IsUsable: true }) WindowStartupLocation = WindowStartupLocation.Manual;
+    }
+
+    protected override void OnSourceInitialized(EventArgs e)
+    {
+        base.OnSourceInitialized(e);
+        WindowPlacement.Apply(this, _vm.Settings.MainWindow);
     }
 
     protected override void OnClosing(CancelEventArgs e)
     {
+        if (WindowPlacement.Capture(this) is { IsUsable: true } bounds) _vm.Settings.MainWindow = bounds;
         _vm.SaveSettings();
         if (Application.Current is App { IsQuitting: false } app)
         {

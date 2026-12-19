@@ -22,6 +22,16 @@ public sealed class DeviceSettings
     public string? TargetFolder { get; set; }
 }
 
+/// <summary>
+/// A window's restored (not maximized) bounds in screen pixels, plus whether it was maximized. Windows moves the window
+/// back on screen if the monitor it was on is gone.
+/// </summary>
+public sealed record WindowBounds(int Left, int Top, int Right, int Bottom, bool Maximized)
+{
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool IsUsable => Right - Left >= 200 && Bottom - Top >= 150;
+}
+
 public sealed class AppSettings
 {
     public static readonly string[] DefaultExtensions = ["mp3", "flac", "m4a", "aac", "ogg", "opus", "wav", "wma"];
@@ -38,6 +48,10 @@ public sealed class AppSettings
     /// <summary>Set once the Run key was first written, so a later "off" choice is respected.</summary>
     public bool StartupConfigured { get; set; }
     public bool TrayHintShown { get; set; }
+    /// <summary>Main window position and size from the last time it was closed; null = default centred size.</summary>
+    public WindowBounds? MainWindow { get; set; }
+    /// <summary>Library grid columns the user hid, by sort field (e.g. "Path", "Bitrate"). Empty = all shown.</summary>
+    public List<string> HiddenLibraryColumns { get; set; } = [];
     public Dictionary<string, DeviceSettings> Devices { get; set; } = [];
     public string? LastWifiAddress { get; set; }
     public FilterProfile Current { get; set; } = new();

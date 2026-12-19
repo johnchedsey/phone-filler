@@ -8,8 +8,19 @@ namespace PhoneFiller.App;
 /// </summary>
 public sealed class SingleInstance : IDisposable
 {
-    private const string MutexName = @"Local\PhoneFiller.Main";
-    private static string PipeName => "PhoneFiller.Main." + Environment.UserName;
+    private static readonly string MutexName = @"Local\PhoneFiller.Main" + TestSuffix();
+    private static string PipeName => "PhoneFiller.Main." + Environment.UserName + TestSuffix();
+
+    /// <summary>
+    /// A test copy run with PHONEFILLER_DATA (its own data folder) gets its own instance, so it can run next to the
+    /// real app. Normal runs use the plain names.
+    /// </summary>
+    private static string TestSuffix()
+    {
+        if (string.IsNullOrEmpty(Environment.GetEnvironmentVariable("PHONEFILLER_DATA"))) return "";
+        var hash = System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(Core.AppPaths.DataDir.ToLowerInvariant()));
+        return "." + Convert.ToHexString(hash)[..12];
+    }
 
     private readonly Mutex _mutex;
     private readonly CancellationTokenSource _cts = new();

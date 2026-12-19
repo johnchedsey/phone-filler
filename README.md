@@ -25,7 +25,8 @@ Built for big libraries: it is tested with more than 50,000 tracks in mixed form
   **Add** to it, skipping duplicates.
 - **Progress and resume.** Each transfer is saved to disk before any file is sent. If the cable is pulled or the PC
   sleeps, it picks up where it stopped.
-- **Fast library view.** Sort, search and group 50k+ tracks. Browse by artist and album, and see per-genre counts.
+- **Fast library view.** Sort, search and group 50k+ tracks. Browse by artist and album, and see per-genre counts. Choose
+  which columns to show from the **Columns** button or by right-clicking a column heading.
 - **Keeps itself up to date.** It watches your music folders, so added, changed and deleted files are picked up within
   seconds. It runs in the system tray and can start with Windows.
 - **Right-click send.** In File Explorer, "Send to phone" on audio files and "Send album to phone" on folders copy them

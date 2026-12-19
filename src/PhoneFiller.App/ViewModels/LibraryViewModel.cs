@@ -40,6 +40,15 @@ public partial class LibraryViewModel : ObservableObject
 
     public ObservableCollection<GenreFacet> Genres => _main.Genres;
 
+    /// <summary>Grid columns the user hid (keys are the columns' sort fields); the view applies them.</summary>
+    public IReadOnlyCollection<string> HiddenColumns => _main.Settings.HiddenLibraryColumns;
+
+    public void SaveHiddenColumns(IEnumerable<string> keys)
+    {
+        _main.Settings.HiddenLibraryColumns = keys.ToList();
+        _main.SaveSettings();
+    }
+
     [ObservableProperty] private ListCollectionView? _rows;
     [ObservableProperty] private string _searchText = "";
     [ObservableProperty] private string _artistFilter = "";

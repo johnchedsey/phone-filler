@@ -103,6 +103,8 @@
         <DockPanel Grid.Column="2">
             <DockPanel DockPanel.Dock="Top" Margin="0,0,0,8">
                 <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                    <Button x:Name="ColumnsButton" Content="Columns ▾" Click="ColumnsButton_Click" Margin="12,0,0,0"
+                            ToolTip="Choose which columns to show (or right-click a column heading)"/>
                     <TextBlock Text="Group by" VerticalAlignment="Center" Margin="12,0,6,0"/>
                     <ComboBox ItemsSource="{x:Static vm:LibraryViewModel.GroupOptions}" SelectedItem="{Binding GroupBy}" Width="120" Margin="0,0,12,0"/>
                     <Button Command="{Binding RescanCommand}" Margin="0">
@@ -140,7 +142,7 @@
             </StackPanel>
 
             <DataGrid x:Name="TrackGrid" ItemsSource="{Binding Rows}" Sorting="Grid_Sorting" CanUserSortColumns="True" Background="White"
-                      MouseDoubleClick="Grid_MouseDoubleClick">
+                      MouseDoubleClick="Grid_MouseDoubleClick" ContextMenuOpening="Grid_ContextMenuOpening">
                 <DataGrid.GroupStyle>
                     <GroupStyle>
                         <GroupStyle.HeaderTemplate>

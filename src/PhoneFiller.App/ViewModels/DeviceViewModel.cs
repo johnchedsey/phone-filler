@@ -13,6 +13,25 @@ namespace PhoneFiller.App.ViewModels;
 
 public sealed record StorageRoot(string Name, string Path);
 
+/// <summary>A row in the phone folder browser, with what it is to Phone Filler (for the 🔒 and TARGET marks).</summary>
+public sealed class FolderEntry(RemoteEntry entry, string? protectedBy, bool isProtectedRoot, bool isTarget)
+{
+    public RemoteEntry Entry => entry;
+    public string Name => entry.Name;
+    public string FullPath => entry.FullPath;
+    public bool IsDirectory => entry.IsDirectory;
+    public long Size => entry.Size;
+    /// <summary>The entry is a protected folder or inside one: Phone Filler never changes it.</summary>
+    public bool IsProtected => protectedBy != null;
+    public bool IsProtectedRoot => isProtectedRoot;
+    public bool IsTarget => isTarget;
+    public string Icon => IsProtected ? "🔒" : IsDirectory ? "📁" : "♪";
+    public string Badge => isProtectedRoot ? "PROTECTED" : isTarget ? "TARGET" : "";
+    public string ToolTip => isProtectedRoot ? "Protected folder: Phone Filler never changes anything in it"
+        : IsProtected ? $"Inside the protected folder {protectedBy}"
+        : isTarget ? "Target folder: random picks are copied here" : FullPath;
+}
+
 public partial class DeviceViewModel : ObservableObject
 {
     private readonly MainViewModel main;
@@ -26,12 +45,13 @@ public partial class DeviceViewModel : ObservableObject
 
     public MainViewModel Main => main;
 
-    public ObservableCollection<RemoteEntry> Entries { get; } = [];
+    public ObservableCollection<FolderEntry> Entries { get; } = [];
+    private IReadOnlyList<RemoteEntry>? _listing; // null until a folder has been listed
     public ObservableCollection<StorageRoot> Roots { get; } = [];
     public ObservableCollection<MdnsService> Discovered { get; } = [];
 
     [ObservableProperty] private string _currentPath = RemotePath.InternalStorage;
-    [ObservableProperty] private RemoteEntry? _selectedEntry;
+    [ObservableProperty] private FolderEntry? _selectedEntry;
     [ObservableProperty] private string _newFolderName = "";
     [ObservableProperty] private string _browseStatus = "";
     [ObservableProperty] private bool _isBusy;
@@ -71,10 +91,8 @@ public partial class DeviceViewModel : ObservableObject
         {
             var list = await main.Device.ListDirectoryAsync(s, path);
             CurrentPath = RemotePath.Normalize(path);
-            Entries.Clear();
-            foreach (var e in list) Entries.Add(e);
-            var files = list.Count(e => !e.IsDirectory);
-            BrowseStatus = $"{list.Count - files} folders, {files} files" + Marker(CurrentPath);
+            _listing = list;
+            ShowListing();
         }
         catch (Exception ex)
         {
@@ -86,12 +104,41 @@ public partial class DeviceViewModel : ObservableObject
         }
     }
 
-    private string Marker(string path) =>
-        main.TargetFolder != null && RemotePath.Normalize(main.TargetFolder).Equals(path, StringComparison.OrdinalIgnoreCase) ? "   ·   this is the TARGET folder" :
-        main.ProtectedFolder != null && RemotePath.Normalize(main.ProtectedFolder).Equals(path, StringComparison.OrdinalIgnoreCase) ? "   ·   this is the PROTECTED folder" : "";
+    private static bool SamePath(string? a, string? b) =>
+        a != null && b != null && RemotePath.Normalize(a).Equals(RemotePath.Normalize(b), StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>Rebuilds the rows from the last listing, so the 🔒 / TARGET marks follow folder changes at once.</summary>
+    private void ShowListing()
+    {
+        if (_listing == null) return;
+        var keep = SelectedEntry?.FullPath;
+        var prot = main.ProtectedFolders;
+        Entries.Clear();
+        foreach (var e in _listing)
+            Entries.Add(new FolderEntry(e, ProtectedPaths.Covering(e.FullPath, prot),
+                prot.Any(p => SamePath(p, e.FullPath)), SamePath(main.TargetFolder, e.FullPath)));
+        if (keep != null) SelectedEntry = Entries.FirstOrDefault(e => SamePath(e.FullPath, keep));
+        var files = _listing.Count(e => !e.IsDirectory);
+        BrowseStatus = $"{_listing.Count - files} folders, {files} files" + Marker(CurrentPath);
+    }
+
+    private string Marker(string path)
+    {
+        var prot = main.ProtectedFolders;
+        if (SamePath(main.TargetFolder, path))
+        {
+            var kept = ProtectedPaths.Inside(path, prot);
+            return "   ·   this is the TARGET folder" +
+                   (kept.Count > 0 ? $" (Replace keeps its 🔒 {string.Join(", ", kept.Select(RemotePath.FileName))})" : "");
+        }
+        if (prot.Any(p => SamePath(p, path))) return "   ·   🔒 this is a PROTECTED folder: never changed";
+        if (ProtectedPaths.Covering(path, prot) is { } by) return $"   ·   🔒 inside the protected folder {by}";
+        return "";
+    }
+
 
     [RelayCommand]
-    private Task OpenEntryAsync(RemoteEntry? e) => e is { IsDirectory: true } ? NavigateAsync(e.FullPath) : Task.CompletedTask;
+    private Task OpenEntryAsync(FolderEntry? e) => e is { IsDirectory: true } ? NavigateAsync(e.FullPath) : Task.CompletedTask;
 
     [RelayCommand]
     private Task UpAsync() => NavigateAsync(RemotePath.Parent(CurrentPath));
@@ -122,27 +169,57 @@ public partial class DeviceViewModel : ObservableObject
     [RelayCommand]
     private void SetTarget()
     {
-        var folder = ChosenFolder;
-        if (AppSettings.ValidateFolders(folder, main.ProtectedFolder) is { } err) { MessageBox.Show(err, "Target folder"); return; }
-        main.SetFolders(folder, main.ProtectedFolder);
-        BrowseStatus = "Target folder set: " + folder;
+        var folder = RemotePath.Normalize(ChosenFolder);
+        if (AppSettings.ValidateFolders(folder, main.ProtectedFolders) is { } err) { MessageBox.Show(err, "Target folder"); return; }
+        main.SetFolders(folder, main.ProtectedFolders);
+        var kept = ProtectedPaths.Inside(folder, main.ProtectedFolders);
+        BrowseStatus = "Target folder set: " + folder +
+                       (kept.Count > 0 ? $". Replace runs keep the protected {string.Join(", ", kept)}." : "");
     }
 
     [RelayCommand]
-    private void SetProtected()
+    private void AddProtected()
     {
-        var folder = ChosenFolder;
-        if (main.TargetFolder != null && RemotePath.Overlaps(folder, main.TargetFolder))
+        var folder = RemotePath.Normalize(ChosenFolder);
+        var current = main.ProtectedFolders;
+        if (folder.Count(c => c == '/') < 3 || folder.Equals(RemotePath.InternalStorage, StringComparison.OrdinalIgnoreCase))
         {
-            MessageBox.Show("The protected folder must not contain, or be inside, the target folder.", "Protected folder");
+            MessageBox.Show("Protect a folder (e.g. /storage/emulated/0/Music/Keep), not a whole storage root.", "Protected folder");
             return;
         }
-        main.SetFolders(main.TargetFolder, folder);
-        BrowseStatus = "Protected folder set: " + folder;
+        if (ProtectedPaths.Covering(folder, current) is { } by)
+        {
+            MessageBox.Show(SamePath(by, folder) ? "This folder is already protected." : $"This folder is already protected, because it is inside {by}.",
+                "Protected folder");
+            return;
+        }
+        if (main.TargetFolder != null && RemotePath.IsSameOrInside(main.TargetFolder, folder))
+        {
+            MessageBox.Show(SamePath(main.TargetFolder, folder)
+                    ? "This is the target folder. Choose a different target first, or protect a folder inside it."
+                    : $"The target folder {main.TargetFolder} is inside this folder, and a target can't be protected.\n\n" +
+                      "Choose a different target first, or protect a folder inside the target instead.",
+                "Protected folder");
+            return;
+        }
+        // A new folder that contains already-protected ones replaces them.
+        var list = current.Where(p => !RemotePath.IsSameOrInside(p, folder)).Append(folder).ToList();
+        main.SetFolders(main.TargetFolder, list);
+        BrowseStatus = "🔒 Protected: " + folder;
     }
 
     [RelayCommand]
-    private void ClearProtected() => main.SetFolders(main.TargetFolder, null);
+    private void RemoveProtected(string? folder)
+    {
+        if (folder == null) return;
+        if (main.TargetFolder != null && RemotePath.IsSameOrInside(folder, main.TargetFolder) &&
+            MessageBox.Show($"{folder} is inside the target folder.\n\nWithout protection, the next Replace run will DELETE it " +
+                            "along with the rest of the target folder.\n\nStop protecting it?",
+                "Protected folder", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes)
+            return;
+        main.SetFolders(main.TargetFolder, main.ProtectedFolders.Where(p => !SamePath(p, folder)).ToList());
+        BrowseStatus = "No longer protected: " + folder;
+    }
 
     // ------------------------------------------------------------------ WiFi (Android 11+ Wireless debugging)
 
@@ -175,6 +252,8 @@ public partial class DeviceViewModel : ObservableObject
 
     private void OnMainPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
+        if (e.PropertyName is nameof(MainViewModel.ProtectedFolders) or nameof(MainViewModel.TargetFolder))
+            ShowListing(); // keep the 🔒 / TARGET marks current
         if (e.PropertyName is nameof(MainViewModel.SelectedDevice) or nameof(MainViewModel.DeviceReady) or nameof(MainViewModel.HardwareId))
         {
             OnPropertyChanged(nameof(IsWifiConnected));

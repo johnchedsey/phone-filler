@@ -17,7 +17,7 @@ public sealed class SelectionRequest
     public SelectionMode Mode { get; init; } = SelectionMode.Tracks;
     public GenreFilter Genres { get; init; } = new();
     public IReadOnlyList<ArtistQuota> Quotas { get; init; } = [];
-    /// <summary>Contents of the protected folder: these tracks are never selected.</summary>
+    /// <summary>Contents of the protected folders: these tracks are never selected, and no path is planned inside them.</summary>
     public DeviceIndex Protected { get; init; } = DeviceIndex.Empty;
     /// <summary>Contents of the target folder. In Add mode its tracks are skipped and its paths are never overwritten.</summary>
     public DeviceIndex? ExistingTarget { get; init; }
@@ -130,7 +130,7 @@ public static class SelectionEngine
 
         // 5. Remote paths: <target>/<AlbumArtist>/<Album>/<file>, never colliding with each other or existing files.
         var used = new HashSet<string>(r.ExistingTarget?.Paths ?? [], StringComparer.OrdinalIgnoreCase);
-        var items = chosen.Select(t => new PlannedItem(t, BuildRemotePath(r.TargetRoot, t, used))).ToList();
+        var items = chosen.Select(t => new PlannedItem(t, BuildRemotePath(r.TargetRoot, t, used, r.Protected.Roots))).ToList();
 
         if (items.Count == 0) warnings.Add(eligibleTracks == 0 ? "No tracks match the current filters." : "Nothing fits under the size cap.");
 
@@ -149,12 +149,18 @@ public static class SelectionEngine
     private static string MajorityGenre(List<Track> tracks) =>
         tracks.Select(t => t.GenreKeys[0]).GroupBy(g => g).OrderByDescending(g => g.Count()).ThenBy(g => g.Key).First().Key;
 
-    public static string BuildRemotePath(string targetRoot, Track t, HashSet<string> used)
+    /// <param name="avoid">Protected folders. If an artist or album folder name would land inside one (an artist
+    /// called "!Music" next to a protected "Music/!Music"), the folder gets a " (2)", " (3)" … suffix instead.</param>
+    public static string BuildRemotePath(string targetRoot, Track t, HashSet<string> used, IReadOnlyCollection<string>? avoid = null)
     {
-        var dir = RemotePath.Combine(
-            RemotePath.Normalize(targetRoot),
-            RemotePath.SanitizeSegment(t.EffectiveAlbumArtist, "Unknown Artist"),
-            RemotePath.SanitizeSegment(t.Album, "Unknown Album"));
+        var root = RemotePath.Normalize(targetRoot);
+        var artist = RemotePath.SanitizeSegment(t.EffectiveAlbumArtist, "Unknown Artist");
+        var album = RemotePath.SanitizeSegment(t.Album, "Unknown Album");
+        for (int i = 2; ProtectedPaths.IsProtected(RemotePath.Combine(root, artist), avoid) && i < 100; i++)
+            artist = RemotePath.SanitizeSegment(t.EffectiveAlbumArtist, "Unknown Artist") + $" ({i})";
+        for (int i = 2; ProtectedPaths.IsProtected(RemotePath.Combine(root, artist, album), avoid) && i < 100; i++)
+            album = RemotePath.SanitizeSegment(t.Album, "Unknown Album") + $" ({i})";
+        var dir = RemotePath.Combine(root, artist, album);
         var name = RemotePath.SanitizeSegment(t.FileName);
         var path = RemotePath.Combine(dir, name);
         var stem = Path.GetFileNameWithoutExtension(name);

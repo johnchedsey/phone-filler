@@ -44,7 +44,7 @@ public static class QuickSend
             .ToList();
     }
 
-    public static QuickSendPlan Plan(IEnumerable<Track> tracks, string targetRoot, DeviceIndex protectedFolder, DeviceIndex targetFolder)
+    public static QuickSendPlan Plan(IEnumerable<Track> tracks, string targetRoot, DeviceIndex protectedFolders, DeviceIndex targetFolder)
     {
         var used = new HashSet<string>(targetFolder.Paths, StringComparer.OrdinalIgnoreCase);
         var items = new List<PlannedItem>();
@@ -53,9 +53,9 @@ public static class QuickSend
         foreach (var t in tracks)
         {
             if (!seen.Add(t.Path)) continue;
-            if (protectedFolder.Contains(t)) { skipped.Add(new SkippedFile(t.Path, "already in the protected folder")); continue; }
+            if (protectedFolders.Contains(t)) { skipped.Add(new SkippedFile(t.Path, "already in a protected folder")); continue; }
             if (targetFolder.Contains(t)) { skipped.Add(new SkippedFile(t.Path, "already in the target folder")); continue; }
-            items.Add(new PlannedItem(t, SelectionEngine.BuildRemotePath(targetRoot, t, used)));
+            items.Add(new PlannedItem(t, SelectionEngine.BuildRemotePath(targetRoot, t, used, protectedFolders.Roots)));
         }
         return new QuickSendPlan { Items = items, Skipped = skipped };
     }

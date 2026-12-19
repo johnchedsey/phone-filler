@@ -39,8 +39,8 @@
                     <TextBlock Text="{Binding BrowseStatus}" Foreground="{StaticResource Muted}" TextWrapping="Wrap" Margin="0,0,0,6"/>
                     <WrapPanel>
                         <Button Content="Set as TARGET folder" Style="{StaticResource PrimaryButton}" Command="{Binding SetTargetCommand}" Margin="0,0,6,6"/>
-                        <Button Content="Set as PROTECTED folder" Command="{Binding SetProtectedCommand}" Margin="0,0,6,6"/>
-                        <Button Content="Clear protected" Command="{Binding ClearProtectedCommand}" Margin="0,0,6,6"/>
+                        <Button Content="🔒  Add as PROTECTED folder" Command="{Binding AddProtectedCommand}" Margin="0,0,6,6"
+                                ToolTip="Phone Filler never changes a protected folder, and skips songs that are already in it. You can protect several."/>
                     </WrapPanel>
                     <TextBlock Style="{StaticResource Hint}" Text="Uses the selected sub-folder, or the folder you are in if nothing is selected."/>
                     <DockPanel Margin="0,8,0,0">
@@ -52,8 +52,8 @@
                 <ListBox ItemsSource="{Binding Entries}" SelectedItem="{Binding SelectedEntry}" MouseDoubleClick="Entries_DoubleClick"
                          VirtualizingPanel.IsVirtualizing="True" HorizontalContentAlignment="Stretch">
                     <ListBox.ItemTemplate>
-                        <DataTemplate DataType="{x:Type dev:RemoteEntry}">
-                            <DockPanel>
+                        <DataTemplate DataType="{x:Type vm:FolderEntry}">
+                            <DockPanel ToolTip="{Binding ToolTip}">
                                 <TextBlock DockPanel.Dock="Right" Foreground="{StaticResource Muted}"
                                            Text="{Binding Size, Converter={StaticResource Bytes}}">
                                     <TextBlock.Style>
@@ -66,15 +66,49 @@
                                         </Style>
                                     </TextBlock.Style>
                                 </TextBlock>
-                                <TextBlock>
+                                <TextBlock Text="{Binding Icon}" Width="22">
                                     <TextBlock.Style>
                                         <Style TargetType="TextBlock">
-                                            <Setter Property="Text" Value="{Binding Name, StringFormat='♪  {0}'}"/>
                                             <Setter Property="Foreground" Value="{StaticResource Muted}"/>
                                             <Style.Triggers>
                                                 <DataTrigger Binding="{Binding IsDirectory}" Value="True">
-                                                    <Setter Property="Text" Value="{Binding Name, StringFormat='📁  {0}'}"/>
                                                     <Setter Property="Foreground" Value="Black"/>
+                                                </DataTrigger>
+                                                <DataTrigger Binding="{Binding IsProtected}" Value="True">
+                                                    <Setter Property="Foreground" Value="#B45309"/>
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </TextBlock.Style>
+                                </TextBlock>
+                                <Border DockPanel.Dock="Right" CornerRadius="3" Padding="5,0" Margin="8,0,8,0" VerticalAlignment="Center">
+                                    <TextBlock Text="{Binding Badge}" FontSize="10" FontWeight="SemiBold" Foreground="White"/>
+                                    <Border.Style>
+                                        <Style TargetType="Border">
+                                            <Setter Property="Visibility" Value="Collapsed"/>
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding IsTarget}" Value="True">
+                                                    <Setter Property="Visibility" Value="Visible"/>
+                                                    <Setter Property="Background" Value="#1F3A8A"/>
+                                                </DataTrigger>
+                                                <DataTrigger Binding="{Binding IsProtectedRoot}" Value="True">
+                                                    <Setter Property="Visibility" Value="Visible"/>
+                                                    <Setter Property="Background" Value="#B45309"/>
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </Border.Style>
+                                </Border>
+                                <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis">
+                                    <TextBlock.Style>
+                                        <Style TargetType="TextBlock">
+                                            <Setter Property="Foreground" Value="{StaticResource Muted}"/>
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding IsDirectory}" Value="True">
+                                                    <Setter Property="Foreground" Value="Black"/>
+                                                </DataTrigger>
+                                                <DataTrigger Binding="{Binding IsProtected}" Value="True">
+                                                    <Setter Property="Foreground" Value="#92400E"/>
                                                 </DataTrigger>
                                             </Style.Triggers>
                                         </Style>
@@ -95,8 +129,25 @@
                         <TextBlock Text="Current folders" Style="{StaticResource SectionHeader}" Margin="0,0,0,4"/>
                         <TextBlock Text="Target" Foreground="{StaticResource Muted}"/>
                         <TextBlock Text="{Binding Main.TargetFolder, TargetNullValue='— not set —'}" FontFamily="Consolas" TextWrapping="Wrap" Margin="0,0,0,6"/>
-                        <TextBlock Text="Protected" Foreground="{StaticResource Muted}"/>
-                        <TextBlock Text="{Binding Main.ProtectedFolder, TargetNullValue='— none —'}" FontFamily="Consolas" TextWrapping="Wrap"/>
+                        <TextBlock Text="🔒 Protected (never changed; their songs are skipped)" Foreground="{StaticResource Muted}"/>
+                        <TextBlock Text="— none —" FontFamily="Consolas"
+                                   Visibility="{Binding Main.HasProtectedFolders, Converter={StaticResource InvBoolToVis}}"/>
+                        <ItemsControl ItemsSource="{Binding Main.ProtectedFolders}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <DockPanel Margin="0,1">
+                                        <Button DockPanel.Dock="Right" Content="✕" Padding="6,0" Margin="6,0,0,0" VerticalAlignment="Top"
+                                                ToolTip="Stop protecting this folder"
+                                                Command="{Binding DataContext.RemoveProtectedCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
+                                                CommandParameter="{Binding}"/>
+                                        <TextBlock Text="🔒" Foreground="#B45309" Width="20"/>
+                                        <TextBlock Text="{Binding}" FontFamily="Consolas" TextWrapping="Wrap"/>
+                                    </DockPanel>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                        <TextBlock Style="{StaticResource Hint}" FontSize="12" TextWrapping="Wrap" Margin="0,4,0,0"
+                                   Text="A protected folder may sit inside the target: Replace runs empty the target but keep it."/>
                     </StackPanel>
                 </Border>
 

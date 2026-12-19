@@ -29,7 +29,7 @@ public partial class DeviceView : UserControl
 
     private void Entries_DoubleClick(object sender, MouseButtonEventArgs e)
     {
-        if (sender is ListBox { SelectedItem: RemoteEntry entry }) Vm?.OpenEntryCommand.Execute(entry);
+        if (sender is ListBox { SelectedItem: FolderEntry entry }) Vm?.OpenEntryCommand.Execute(entry);
     }
 
     private void Discovered_DoubleClick(object sender, MouseButtonEventArgs e)

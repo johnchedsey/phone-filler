@@ -20,7 +20,7 @@ public partial class TransferViewModel : ObservableObject
     public TransferViewModel(MainViewModel main)
     {
         _main = main;
-        Engine = new TransferEngine(main.Device, main.Journal);
+        Engine = new TransferEngine(main.Device, main.Journal, () => main.ProtectedFolders);
         Engine.Log += msg => Application.Current.Dispatcher.BeginInvoke(() => AddLog(msg));
         _capGb = main.Settings.Current.CapGb;
         _albumMode = main.Settings.Current.Mode == SelectionMode.Albums;
@@ -142,16 +142,15 @@ public partial class TransferViewModel : ObservableObject
 
             if (_main.DeviceReady && _main.SelectedDevice is { } d)
             {
-                if (AppSettings.ValidateFolders(_main.TargetFolder, _main.ProtectedFolder) is { } err)
+                if (AppSettings.ValidateFolders(_main.TargetFolder, _main.ProtectedFolders) is { } err)
                 {
                     PlanSummary = err + " (Phone page)";
                     return;
                 }
                 targetRoot = _main.TargetFolder!;
-                if (!string.IsNullOrWhiteSpace(_main.ProtectedFolder))
-                    prot = new DeviceIndex(_main.ProtectedFolder, await _main.Device.ListFilesRecursiveAsync(d.Serial, _main.ProtectedFolder));
-                else notes.Add("No protected folder set: nothing is treated as already on the phone.");
-                target = new DeviceIndex(targetRoot, await _main.Device.ListFilesRecursiveAsync(d.Serial, targetRoot));
+                (prot, target) = await DeviceIndex.LoadAsync(_main.Device, d.Serial, targetRoot, _main.ProtectedFolders);
+                if (_main.ProtectedFolders.Count == 0)
+                    notes.Add("No protected folder set: nothing is treated as already on the phone.");
                 await _main.RefreshFreeSpaceAsync();
                 var reserve = (long)(_main.Settings.ReserveGb * (1L << 30));
                 var effective = SelectionEngine.EffectiveCap(capBytes, _main.FreeBytes, reserve, mode, target.TotalBytes);
@@ -201,15 +200,13 @@ public partial class TransferViewModel : ObservableObject
         if (IsRunning) return;
         if (Plan is not { Items.Count: > 0 } plan) { MessageBox.Show("Preview a selection first.", "Phone Filler"); return; }
         if (!_main.DeviceReady || _main.HardwareId == null) { MessageBox.Show("Connect the phone first.", "Phone Filler"); return; }
-        if (AppSettings.ValidateFolders(_main.TargetFolder, _main.ProtectedFolder) is { } err) { MessageBox.Show(err, "Phone Filler"); return; }
+        if (AppSettings.ValidateFolders(_main.TargetFolder, _main.ProtectedFolders) is { } err) { MessageBox.Show(err, "Phone Filler"); return; }
         if (!plan.Items.All(i => RemotePath.IsSameOrInside(i.RemotePath, _main.TargetFolder!)))
         {
             MessageBox.Show("The target folder changed since the preview. Click Preview again.", "Phone Filler");
             return;
         }
-        if (ReplaceMode && MessageBox.Show(
-                $"Replace mode will DELETE everything inside\n\n{_main.TargetFolder}\n\non the phone, then copy {plan.Items.Count:N0} new tracks.\n\n" +
-                $"The protected folder ({_main.ProtectedFolder ?? "none"}) is not touched.\n\nContinue?",
+        if (ReplaceMode && MessageBox.Show(ReplaceWarning(_main.TargetFolder!, _main.ProtectedFolders, plan.Items.Count),
                 "Replace target folder", MessageBoxButton.OKCancel, MessageBoxImage.Warning) != MessageBoxResult.OK)
             return;
 
@@ -217,6 +214,18 @@ public partial class TransferViewModel : ObservableObject
         Plan = null;
         PlanSummary = "Transfer started.";
         await RunJobAsync(jobId);
+    }
+
+    private static string ReplaceWarning(string target, IReadOnlyList<string> protectedFolders, int count)
+    {
+        var inside = ProtectedPaths.Inside(target, protectedFolders);
+        var text = inside.Count == 0
+            ? $"Replace mode will DELETE everything inside\n\n{target}\n\non the phone, then copy {count:N0} new tracks.\n\n"
+            : $"Replace mode will DELETE everything inside\n\n{target}\n\nexcept these protected folders, which are kept as they are:\n\n" +
+              string.Join("\n", inside.Select(p => "🔒 " + p)) + $"\n\nThen it copies {count:N0} new tracks.\n\n";
+        var outside = protectedFolders.Except(inside, StringComparer.OrdinalIgnoreCase).ToList();
+        if (outside.Count > 0) text += $"Other protected folders ({string.Join(", ", outside)}) are not touched.\n\n";
+        return text + "Continue?";
     }
 
     public async Task RunJobAsync(long jobId)

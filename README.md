@@ -19,8 +19,9 @@ Built for big libraries: it is tested with more than 50,000 tracks in mixed form
 - **Genre filters.** Mark genres as "include only" or "exclude".
 - **Artist quotas.** Guarantee N tracks (or albums) from chosen artists in every fill.
 - **Profiles.** Save a set of genres, quotas, mode and size, and load it later.
-- **Protected folder.** Pick one folder on the phone for music you keep there permanently. Phone Filler reads it but never
-  writes, renames or deletes anything in it, and skips any library track already in it.
+- **Protected folders.** Pick one or more folders on the phone for music you keep there permanently; they're marked with
+  🔒. Phone Filler reads them but never writes, renames or deletes anything in them, and skips any library track already
+  in one. A protected folder can sit inside the target folder (for example target `Music`, protected `Music/!Music`).
 - **Target folder.** Random picks go here. Each run asks whether to **Replace** what's there (after a confirmation) or
   **Add** to it, skipping duplicates.
 - **Progress and resume.** Each transfer is saved to disk before any file is sent. If the cable is pulled or the PC
@@ -97,10 +98,13 @@ needed. It lasts until the phone restarts.
 ### 4. Choose the phone folders
 
 On the **Phone** page, browse the phone's storage:
-- **Set as PROTECTED folder** on the folder holding music you keep long-term (optional).
+- **🔒 Add as PROTECTED folder** on each folder holding music you keep long-term (optional; add as many as you like).
+  Remove one with the ✕ next to it under **Current folders**.
 - **Set as TARGET folder** on the folder that should receive the random picks, for example `Music/Random`.
 
-The two folders can't overlap. Folders are remembered per phone, whether it's connected by USB or WiFi.
+A protected folder may be inside the target: **Replace** then empties the target except for the protected folders. The
+target itself can't be a protected folder or inside one. Folders are remembered per phone, whether it's connected by USB
+or WiFi.
 
 ### 5. Fill it
 
@@ -115,7 +119,7 @@ If a transfer is interrupted, a banner offers to **resume** it the next time the
 
 ## How it avoids duplicates
 
-A library track is skipped if a file with the **same name and size** is already in the protected or target folder on the
+A library track is skipped if a file with the **same name and size** is already in a protected folder or the target folder on the
 phone. If the names differ, it also compares a normalized "artist – title" taken from the phone's folder and file names.
 
 ## Explorer right-click menu

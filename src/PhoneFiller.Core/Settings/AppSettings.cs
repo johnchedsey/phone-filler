@@ -18,8 +18,21 @@ public sealed class FilterProfile
 /// <summary>Per-phone folders, keyed by hardware id so they survive switching USB ↔ WiFi.</summary>
 public sealed class DeviceSettings
 {
-    public string? ProtectedFolder { get; set; }
+    /// <summary>Folders Phone Filler never modifies; their songs count as already on the phone. May sit inside the target.</summary>
+    public List<string> ProtectedFolders { get; set; } = [];
     public string? TargetFolder { get; set; }
+
+    /// <summary>Settings from before v0.4 had a single "ProtectedFolder"; it is read into <see cref="ProtectedFolders"/> and not written back.</summary>
+    [JsonPropertyName("ProtectedFolder"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? LegacyProtectedFolder
+    {
+        get => null;
+        set
+        {
+            if (!string.IsNullOrWhiteSpace(value) && !ProtectedFolders.Contains(value, StringComparer.OrdinalIgnoreCase))
+                ProtectedFolders.Add(value);
+        }
+    }
 }
 
 /// <summary>
@@ -75,15 +88,20 @@ public sealed class AppSettings
         return d;
     }
 
-    /// <summary>Returns an error message if the folder pair is unsafe, else null.</summary>
-    public static string? ValidateFolders(string? target, string? protectedFolder)
+    /// <summary>
+    /// Returns an error message if the folders are unsafe, else null. A protected folder may sit inside the target
+    /// (Replace then clears everything else); the target may not be, or be inside, a protected folder.
+    /// </summary>
+    public static string? ValidateFolders(string? target, IReadOnlyCollection<string> protectedFolders)
     {
         if (string.IsNullOrWhiteSpace(target)) return "Choose a target folder on the phone.";
         var t = RemotePath.Normalize(target);
         if (t.Count(c => c == '/') < 3 || t.Equals(RemotePath.InternalStorage, StringComparison.OrdinalIgnoreCase))
             return "The target folder must be a sub-folder (e.g. /storage/emulated/0/Music/Random), not a storage root.";
-        if (!string.IsNullOrWhiteSpace(protectedFolder) && RemotePath.Overlaps(t, protectedFolder))
-            return "The target folder and the protected folder must not contain each other.";
+        if (ProtectedPaths.Covering(t, protectedFolders) is { } p)
+            return RemotePath.Normalize(p).Equals(t, StringComparison.OrdinalIgnoreCase)
+                ? "The target folder can't also be a protected folder."
+                : $"The target folder can't be inside the protected folder {p}.";
         return null;
     }
 }

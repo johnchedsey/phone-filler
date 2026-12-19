@@ -13,24 +13,49 @@ public sealed class DeviceIndex
 
     public static DeviceIndex Empty { get; } = new("", []);
 
-    public string Root { get; }
+    /// <summary>The first (or only) root; path keys are taken relative to whichever root holds the file.</summary>
+    public string Root => Roots.Count > 0 ? Roots[0] : "";
+    public IReadOnlyList<string> Roots { get; }
     public int FileCount { get; }
     public long TotalBytes { get; }
     /// <summary>All existing remote paths (normalized), so new files never overwrite one by accident.</summary>
     public HashSet<string> Paths { get; } = new(StringComparer.OrdinalIgnoreCase);
 
-    public DeviceIndex(string root, IEnumerable<RemoteEntry> files)
+    public DeviceIndex(string root, IEnumerable<RemoteEntry> files, IEnumerable<string>? exclude = null)
+        : this(string.IsNullOrEmpty(root) ? [] : [root], files, exclude) { }
+
+    /// <param name="exclude">Folders whose files are left out (e.g. protected folders nested in the target).</param>
+    public DeviceIndex(IEnumerable<string> roots, IEnumerable<RemoteEntry> files, IEnumerable<string>? exclude = null)
     {
-        Root = RemotePath.Normalize(root);
+        Roots = roots.Where(r => !string.IsNullOrWhiteSpace(r)).Select(RemotePath.Normalize)
+                     .OrderByDescending(r => r.Length).ToList();
+        var ex = exclude?.Where(e => !string.IsNullOrWhiteSpace(e)).ToList();
         foreach (var f in files)
         {
             if (f.IsDirectory) continue;
+            if (ex is { Count: > 0 } && ProtectedPaths.IsProtected(f.FullPath, ex)) continue;
             FileCount++;
             TotalBytes += f.Size;
             Paths.Add(RemotePath.Normalize(f.FullPath));
             _nameSize.Add(NameSizeKey(f.Name, f.Size));
             foreach (var k in PathKeys(f.FullPath)) _artistTitle.Add(k);
         }
+    }
+
+    /// <summary>
+    /// Indexes the target and the protected folders. Protected folders nested in the target are taken from the
+    /// target's listing (one <c>find</c> instead of two) and are left out of the target index, so in Replace mode the
+    /// space they use isn't counted as freed.
+    /// </summary>
+    public static async Task<(DeviceIndex Protected, DeviceIndex Target)> LoadAsync(IDeviceClient device, string serial,
+        string target, IReadOnlyCollection<string> protectedFolders, CancellationToken ct = default)
+    {
+        var prot = protectedFolders.Where(p => !string.IsNullOrWhiteSpace(p)).Select(RemotePath.Normalize).ToList();
+        var targetFiles = await device.ListFilesRecursiveAsync(serial, target, ct);
+        var protFiles = targetFiles.Where(f => ProtectedPaths.IsProtected(f.FullPath, prot)).ToList();
+        foreach (var p in prot.Where(p => !RemotePath.IsSameOrInside(p, target)))
+            protFiles.AddRange(await device.ListFilesRecursiveAsync(serial, p, ct));
+        return (prot.Count == 0 ? Empty : new DeviceIndex(prot, protFiles), new DeviceIndex(target, targetFiles, exclude: prot));
     }
 
     public bool Contains(Track t)
@@ -49,7 +74,8 @@ public sealed class DeviceIndex
     private IEnumerable<string> PathKeys(string fullPath)
     {
         var rel = RemotePath.Normalize(fullPath);
-        if (Root.Length > 0 && rel.StartsWith(Root + "/", StringComparison.OrdinalIgnoreCase)) rel = rel[(Root.Length + 1)..];
+        foreach (var root in Roots) // longest first, so a nested root wins
+            if (rel.StartsWith(root + "/", StringComparison.OrdinalIgnoreCase)) { rel = rel[(root.Length + 1)..]; break; }
         var segs = rel.Split('/', StringSplitOptions.RemoveEmptyEntries);
         if (segs.Length == 0) yield break;
         var stem = Path.GetFileNameWithoutExtension(segs[^1]);

@@ -41,13 +41,47 @@ public class PathAndSettingsTests
     }
 
     [Fact]
-    public void Settings_refuse_overlapping_or_root_folders()
+    public void Settings_folder_rules()
     {
-        Assert.Null(AppSettings.ValidateFolders("/sdcard/Music/Random", "/sdcard/Music/Keep"));
-        Assert.NotNull(AppSettings.ValidateFolders("/sdcard/Music", "/sdcard/Music/Keep"));
-        Assert.NotNull(AppSettings.ValidateFolders("/sdcard/Music/Keep/sub", "/sdcard/Music/Keep"));
-        Assert.NotNull(AppSettings.ValidateFolders("/sdcard", null));
-        Assert.NotNull(AppSettings.ValidateFolders("", null));
+        Assert.Null(AppSettings.ValidateFolders("/sdcard/Music/Random", ["/sdcard/Music/Keep"]));
+        // A protected folder may sit inside the target (Replace keeps it) …
+        Assert.Null(AppSettings.ValidateFolders("/sdcard/Music", ["/sdcard/Music/Keep"]));
+        Assert.Null(AppSettings.ValidateFolders("/storage/emulated/0/Music", ["/storage/emulated/0/Music/!Music", "/sdcard/Podcasts"]));
+        // … but the target can't be a protected folder or inside one.
+        Assert.NotNull(AppSettings.ValidateFolders("/sdcard/Music/Keep", ["/sdcard/Music/Keep"]));
+        Assert.NotNull(AppSettings.ValidateFolders("/sdcard/Music/Keep/sub", ["/sdcard/Other", "/sdcard/Music/Keep"]));
+        Assert.NotNull(AppSettings.ValidateFolders("/storage/emulated/0/music/KEEP", ["/sdcard/Music/Keep"])); // aliases, case
+        Assert.NotNull(AppSettings.ValidateFolders("/sdcard", []));
+        Assert.NotNull(AppSettings.ValidateFolders("", []));
+    }
+
+    [Fact]
+    public void Several_protected_folders_round_trip()
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"pf-settings-{Guid.NewGuid():N}.json");
+        var s = new AppSettings();
+        s.ForDevice("HW1").ProtectedFolders = ["/sdcard/Music/!Music", "/sdcard/Podcasts"];
+        SettingsStore.Save(s, path);
+        var json = File.ReadAllText(path);
+        var back = SettingsStore.Load(path);
+        File.Delete(path);
+        Assert.Equal(["/sdcard/Music/!Music", "/sdcard/Podcasts"], back.Devices["HW1"].ProtectedFolders);
+        Assert.DoesNotContain("\"ProtectedFolder\"", json); // the old single-folder key isn't written any more
+    }
+
+    [Fact]
+    public void Settings_from_before_v0_4_keep_their_protected_folder()
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"pf-settings-{Guid.NewGuid():N}.json");
+        File.WriteAllText(path, """
+            { "Devices": { "HW1": { "ProtectedFolder": "/sdcard/Music/Keep", "TargetFolder": "/sdcard/Music/Random" },
+                           "HW2": { "ProtectedFolder": null } } }
+            """);
+        var back = SettingsStore.Load(path);
+        File.Delete(path);
+        Assert.Equal(["/sdcard/Music/Keep"], back.Devices["HW1"].ProtectedFolders);
+        Assert.Equal("/sdcard/Music/Random", back.Devices["HW1"].TargetFolder);
+        Assert.Empty(back.Devices["HW2"].ProtectedFolders);
     }
 
     [Fact]

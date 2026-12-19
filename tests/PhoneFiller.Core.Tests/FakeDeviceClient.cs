@@ -23,8 +23,28 @@ public sealed class FakeDeviceClient : IDeviceClient
 
     public Task<string> GetHardwareIdAsync(string serial, CancellationToken ct = default) => Task.FromResult("HW-" + serial);
 
-    public Task<IReadOnlyList<RemoteEntry>> ListDirectoryAsync(string serial, string path, CancellationToken ct = default) =>
-        throw new NotSupportedException();
+    /// <summary>Folders made with MakeDirectoryAsync (folders that hold files exist implicitly).</summary>
+    public HashSet<string> Dirs { get; } = new(StringComparer.OrdinalIgnoreCase);
+    public List<string> Deletes { get; } = [];
+
+    /// <summary>The immediate children of <paramref name="path"/>, derived from the file and folder paths.</summary>
+    public Task<IReadOnlyList<RemoteEntry>> ListDirectoryAsync(string serial, string path, CancellationToken ct = default)
+    {
+        EnsureConnected();
+        var dir = RemotePath.Normalize(path).TrimEnd('/');
+        var entries = new Dictionary<string, RemoteEntry>(StringComparer.OrdinalIgnoreCase);
+        foreach (var p in Files.Keys.Concat(Dirs).Select(RemotePath.Normalize))
+        {
+            if (!p.StartsWith(dir + "/", StringComparison.OrdinalIgnoreCase)) continue;
+            var rest = p[(dir.Length + 1)..];
+            var slash = rest.IndexOf('/');
+            var name = slash < 0 ? rest : rest[..slash];
+            var full = dir + "/" + name;
+            var isDir = slash >= 0 || Dirs.Contains(p);
+            entries.TryAdd(full, new RemoteEntry(name, full, isDir, isDir ? 0 : Files[p]));
+        }
+        return Task.FromResult<IReadOnlyList<RemoteEntry>>(entries.Values.ToList());
+    }
 
     public Task<IReadOnlyList<RemoteEntry>> ListFilesRecursiveAsync(string serial, string path, CancellationToken ct = default)
     {
@@ -71,6 +91,7 @@ public sealed class FakeDeviceClient : IDeviceClient
     public Task MakeDirectoryAsync(string serial, string path, CancellationToken ct = default)
     {
         EnsureConnected();
+        Dirs.Add(RemotePath.Normalize(path));
         return Task.CompletedTask;
     }
 
@@ -86,7 +107,9 @@ public sealed class FakeDeviceClient : IDeviceClient
     public Task DeleteAsync(string serial, string path, CancellationToken ct = default)
     {
         EnsureConnected();
+        Deletes.Add(RemotePath.Normalize(path));
         foreach (var k in Files.Keys.Where(k => RemotePath.IsSameOrInside(k, path)).ToList()) Files.Remove(k);
+        Dirs.RemoveWhere(d => RemotePath.IsSameOrInside(d, path));
         return Task.CompletedTask;
     }
 

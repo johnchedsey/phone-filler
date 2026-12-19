@@ -14,12 +14,16 @@ Windows desktop app that indexes a large PC music library (50k+ tracks, mixed fo
 - **Transport: ADB only** (no MTP). The phone needs USB debugging enabled once. WiFi uses Android 11+ Wireless debugging
   (`adb pair` / `adb connect`).
 - **Stack:** C# / .NET 10 (LTS), WPF, MVVM via CommunityToolkit.Mvvm.
-- **Protected folder** on the phone holds long-term music. The app scans it, **never modifies it**, and skips any library
-  track already in it.
-  - Its files were copied from this PC library, so a duplicate is matched on **filename + file size**.
+- **Protected folders** (one or more per phone, `DeviceSettings.ProtectedFolders`) hold long-term music. The app scans
+  them, **never modifies them**, and skips any library track already in one. They show a 🔒 in the UI.
+  - Their files were copied from this PC library, so a duplicate is matched on **filename + file size**.
   - Fallback match: a normalized `artist|title` guessed from the phone path.
+  - Settings from before v0.4 had one `ProtectedFolder`; it is still read (`LegacyProtectedFolder`) but not written.
 - **Target folder** receives the random picks. **Every run asks**: Replace (clear the target, then refill) or Add (top up and
   skip duplicates). The choice resets after each successful run.
+  - A protected folder **may sit inside the target** (the user's setup: target `Music`, protected `Music/!Music`). Replace
+    then deletes everything in the target except the protected folders (`TransferEngine.ClearTargetAsync` walks down only
+    the folders that lead to one). The target itself may not be, or be inside, a protected folder.
 - **Selection is purely random** (no "recently sent" weighting). It is seeded, and the seed is shown so a run can be
   reproduced.
 - **Explorer right-click menu: classic menu only.** The user chose this over the Windows 11 top-level menu, which needs a
@@ -98,8 +102,11 @@ dotnet publish src/PhoneFiller.App -c Release -r win-x64 --self-contained -p:Pub
       - `AdbOutput` turns adb output into plain-English messages.
     - `AdbLocator`: finds adb (setting → PATH → `%LOCALAPPDATA%\PhoneFiller\platform-tools` → Android SDK), or downloads
       Google's platform-tools zip.
-    - `SafeDeviceClient`: decorator that refuses any write, move or delete touching the protected folder or a storage root.
-    - `DeviceIndex`: dedup keys for a phone folder.
+    - `SafeDeviceClient`: decorator that refuses any write or move inside a protected folder, and any delete of, inside or
+      above one (or of a storage root).
+    - `ProtectedPaths`: `Covering`, `Inside`, `ContainsProtected` for a set of protected folders.
+    - `DeviceIndex`: dedup keys for one or more phone folders. `LoadAsync` indexes the target and the protected folders,
+      leaving nested protected files out of the target index (so Replace doesn't count them as freed space).
     - `RemotePath`: normalizes `/sdcard` and other aliases, does case-insensitive containment checks, sanitizes names.
   - `Selection/SelectionEngine`: a pure function (request → plan). It filters, builds units (track or album, with album
     genre = majority genre), fills artist quotas first, then shuffles with the seed and fills up to the cap. Phone paths are
@@ -155,10 +162,13 @@ dotnet publish src/PhoneFiller.App -c Release -r win-x64 --self-contained -p:Pub
   selection, transfer/resume, path rules, settings, and the scanner.
 
 ## Safety rules (must hold)
-- Never write to, delete from or rename anything inside the protected folder. All phone access goes through
+- Never write to, delete from or rename anything inside a protected folder. All phone access goes through
   `SafeDeviceClient`; don't bypass it with raw `ShellAsync` mutations.
-- Refuse a target and protected folder that overlap (`AppSettings.ValidateFolders`), and refuse storage roots as targets.
-- Replace mode deletes only the target folder, and only after a confirmation dialog.
+- Refuse a target that is, or is inside, a protected folder (`AppSettings.ValidateFolders`), and refuse storage roots as
+  targets. Protected folders inside the target are allowed.
+- Replace mode deletes only inside the target folder, keeps every protected folder in it, and runs only after a
+  confirmation dialog that names the kept folders. Planned paths never land inside a protected folder
+  (`SelectionEngine.BuildRemotePath` renames a clashing artist or album folder with " (2)").
 
 ## Conventions
 - Use async I/O and never block the UI thread. Heavy work (tag scan, planning) runs via `Task.Run`.

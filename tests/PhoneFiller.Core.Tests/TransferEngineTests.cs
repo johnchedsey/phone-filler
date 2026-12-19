@@ -94,7 +94,7 @@ public sealed class TransferEngineTests : IDisposable
         var inner = new FakeDeviceClient();
         inner.Files[Target + "/old/song.mp3"] = 5;
         inner.Files[Protected + "/fav.mp3"] = 7;
-        var phone = new SafeDeviceClient(inner, () => Protected);
+        var phone = new SafeDeviceClient(inner, () => [Protected]);
         var items = MakeFiles(2, 100);
         var job = _journal.CreateJob("HW", Target, clearTarget: true, 1, items);
         var outcome = await new TransferEngine(phone, _journal).RunAsync(job, FakeDeviceClient.Serial, null, null, CancellationToken.None);
@@ -109,7 +109,7 @@ public sealed class TransferEngineTests : IDisposable
     public async Task Safe_client_refuses_to_touch_protected_folder()
     {
         var inner = new FakeDeviceClient();
-        var phone = new SafeDeviceClient(inner, () => Protected);
+        var phone = new SafeDeviceClient(inner, () => [Protected]);
         await Assert.ThrowsAsync<ProtectedPathException>(() => phone.DeleteAsync("x", Protected));
         await Assert.ThrowsAsync<ProtectedPathException>(() => phone.DeleteAsync("x", "/storage/emulated/0/Music")); // contains protected
         await Assert.ThrowsAsync<ProtectedPathException>(() => phone.DeleteAsync("x", "/sdcard"));

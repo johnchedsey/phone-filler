@@ -146,17 +146,15 @@ public partial class QuickSendViewModel : ObservableObject
         }
         if (device == null || ds == null || hwId == null)
             return Fail($"No target folder is set for {ready[0].Model}. Open Phone Filler › Phone and choose one.", openApp: true);
-        if (AppSettings.ValidateFolders(ds.TargetFolder, ds.ProtectedFolder) is { } err) return Fail(err, openApp: true);
+        if (AppSettings.ValidateFolders(ds.TargetFolder, ds.ProtectedFolders) is { } err) return Fail(err, openApp: true);
 
-        var phone = new SafeDeviceClient(adb, () => ds.ProtectedFolder);
+        var protectedFolders = ds.ProtectedFolders.ToList();
+        var phone = new SafeDeviceClient(adb, () => protectedFolders);
         var target = ds.TargetFolder!;
 
         // --- what's already there
         Status = $"Checking what's already on {device.Model}…";
-        var prot = string.IsNullOrWhiteSpace(ds.ProtectedFolder)
-            ? DeviceIndex.Empty
-            : new DeviceIndex(ds.ProtectedFolder, await phone.ListFilesRecursiveAsync(device.Serial, ds.ProtectedFolder, _cts.Token));
-        var existing = new DeviceIndex(target, await phone.ListFilesRecursiveAsync(device.Serial, target, _cts.Token));
+        var (prot, existing) = await DeviceIndex.LoadAsync(phone, device.Serial, target, protectedFolders, _cts.Token);
 
         Status = "Reading tags…";
         var tracks = await Task.Run(() => files.Select(f => TagReader.Read(new FileInfo(f), out _)).ToList());
@@ -179,7 +177,7 @@ public partial class QuickSendViewModel : ObservableObject
         // --- transfer (journaled, so an interruption can be resumed from the main app)
         var journal = new TransferJournal(new Database(AppPaths.DatabaseFile));
         var jobId = journal.CreateJob(hwId, target, clearTarget: false, seed: 0, plan.Items);
-        var engine = new TransferEngine(phone, journal);
+        var engine = new TransferEngine(phone, journal, () => protectedFolders);
         engine.Log += m => Log(m);
         IsIndeterminate = false;
         Status = $"Sending {plan.Items.Count} file(s), {Fmt.Bytes(plan.TotalBytes)} → {device.Model}";

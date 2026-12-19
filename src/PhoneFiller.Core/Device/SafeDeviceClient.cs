@@ -4,22 +4,23 @@ public sealed class ProtectedPathException(string message) : DeviceException(mes
 
 /// <summary>
 /// Decorator that enforces the safety rule centrally: no write, move or delete may touch the
-/// protected folder (or any folder that contains it). All app code talks to the phone through this.
+/// protected folders (or any folder that contains one). All app code talks to the phone through this.
 /// </summary>
-public sealed class SafeDeviceClient(IDeviceClient inner, Func<string?> protectedFolder) : IDeviceClient
+public sealed class SafeDeviceClient(IDeviceClient inner, Func<IReadOnlyCollection<string>> protectedFolders) : IDeviceClient
 {
     private void GuardWrite(string path)
     {
-        var p = protectedFolder();
-        if (!string.IsNullOrWhiteSpace(p) && RemotePath.IsSameOrInside(path, p))
-            throw new ProtectedPathException($"Refusing to modify protected folder: {path}");
+        if (ProtectedPaths.Covering(path, protectedFolders()) is { } p)
+            throw new ProtectedPathException($"Refusing to modify protected folder '{p}': {path}");
     }
 
     private void GuardDelete(string path)
     {
-        var p = protectedFolder();
-        if (!string.IsNullOrWhiteSpace(p) && RemotePath.Overlaps(path, p))
-            throw new ProtectedPathException($"Refusing to delete '{path}': it overlaps the protected folder '{p}'");
+        var folders = protectedFolders();
+        if (ProtectedPaths.Covering(path, folders) is { } p)
+            throw new ProtectedPathException($"Refusing to delete '{path}': it is inside the protected folder '{p}'");
+        if (ProtectedPaths.Inside(path, folders) is [var inner1, ..])
+            throw new ProtectedPathException($"Refusing to delete '{path}': it contains the protected folder '{inner1}'");
         var n = RemotePath.Normalize(path);
         if (n.Count(c => c == '/') < 3) // e.g. "/", "/storage", "/storage/emulated", "/storage/emulated/0"
             throw new ProtectedPathException($"Refusing to delete top-level path '{path}'");

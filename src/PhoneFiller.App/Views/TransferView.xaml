@@ -20,15 +20,26 @@
                         <TextBlock Text="Phone folders" Style="{StaticResource SectionHeader}" Margin="0,0,0,4"/>
                         <TextBlock Text="Target (random picks go here)" Foreground="{StaticResource Muted}"/>
                         <TextBlock Text="{Binding Main.TargetFolder, TargetNullValue='— not set (Phone page) —'}" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,0,0,6"/>
-                        <TextBlock Text="Protected (never touched; its songs are skipped)" Foreground="{StaticResource Muted}"/>
-                        <TextBlock Text="{Binding Main.ProtectedFolder, TargetNullValue='— none —'}" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                        <TextBlock Text="🔒 Protected (never touched; their songs are skipped)" Foreground="{StaticResource Muted}"/>
+                        <TextBlock Text="— none —" FontWeight="SemiBold"
+                                   Visibility="{Binding Main.HasProtectedFolders, Converter={StaticResource InvBoolToVis}}"/>
+                        <ItemsControl ItemsSource="{Binding Main.ProtectedFolders}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <DockPanel>
+                                        <TextBlock Text="🔒" Foreground="#B45309" Width="20"/>
+                                        <TextBlock Text="{Binding}" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                                    </DockPanel>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
 
                         <TextBlock Text="This run: what about the current target folder?" Style="{StaticResource SectionHeader}"/>
                         <RadioButton GroupName="TargetMode" IsChecked="{Binding AddMode}" Margin="0,2">
                             <TextBlock TextWrapping="Wrap"><Bold>Add</Bold> — keep what's there, top up with new tracks</TextBlock>
                         </RadioButton>
                         <RadioButton GroupName="TargetMode" IsChecked="{Binding ReplaceMode}" Margin="0,2">
-                            <TextBlock TextWrapping="Wrap"><Bold>Replace</Bold> — empty the target folder, then refill</TextBlock>
+                            <TextBlock TextWrapping="Wrap"><Bold>Replace</Bold> — empty the target folder (keeping any 🔒 protected folder in it), then refill</TextBlock>
                         </RadioButton>
                     </StackPanel>
                 </Border>

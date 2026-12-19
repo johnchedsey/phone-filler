@@ -24,13 +24,45 @@ public sealed class PauseGate
 /// <summary>
 /// Runs a journaled job. Each file goes to "name.partial" and is renamed when complete, so a file
 /// with its final name is always whole. Resume = skip done items, re-check sizes, re-push the rest.
+/// Replace mode clears the target but keeps any protected folders nested inside it.
 /// </summary>
-public sealed class TransferEngine(IDeviceClient device, TransferJournal journal)
+public sealed class TransferEngine(IDeviceClient device, TransferJournal journal,
+    Func<IReadOnlyCollection<string>>? protectedFolders = null)
 {
     public const string PartialSuffix = ".partial";
     private const int MaxAttempts = 3;
 
     public event Action<string>? Log;
+
+    /// <summary>
+    /// Empties the target. With no protected folder inside it, the folder is deleted and recreated. Otherwise only
+    /// the entries that are neither protected nor on the way to a protected folder are deleted, level by level.
+    /// </summary>
+    private async Task ClearTargetAsync(string serial, string target, CancellationToken ct)
+    {
+        var keep = ProtectedPaths.Inside(target, protectedFolders?.Invoke());
+        if (keep.Count == 0)
+        {
+            await device.DeleteAsync(serial, target, ct);
+            await device.MakeDirectoryAsync(serial, target, ct);
+            return;
+        }
+        foreach (var k in keep) Log?.Invoke($"Keeping protected folder {k}");
+        await ClearKeepingAsync(serial, target, keep, ct);
+    }
+
+    private async Task ClearKeepingAsync(string serial, string dir, IReadOnlyList<string> keep, CancellationToken ct)
+    {
+        foreach (var e in await device.ListDirectoryAsync(serial, dir, ct))
+        {
+            ct.ThrowIfCancellationRequested();
+            if (ProtectedPaths.IsProtected(e.FullPath, keep)) continue;
+            if (e.IsDirectory && ProtectedPaths.ContainsProtected(e.FullPath, keep))
+                await ClearKeepingAsync(serial, e.FullPath, keep, ct);
+            else
+                await device.DeleteAsync(serial, e.FullPath, ct);
+        }
+    }
 
     public async Task<TransferOutcome> RunAsync(long jobId, string serial, IProgress<TransferProgress>? progress,
         PauseGate? pause, CancellationToken ct)
@@ -42,8 +74,7 @@ public sealed class TransferEngine(IDeviceClient device, TransferJournal journal
             if (job.ClearTargetPending)
             {
                 Log?.Invoke($"Clearing target folder {job.TargetRoot} …");
-                await device.DeleteAsync(serial, job.TargetRoot, ct);
-                await device.MakeDirectoryAsync(serial, job.TargetRoot, ct);
+                await ClearTargetAsync(serial, job.TargetRoot, ct);
                 journal.MarkTargetCleared(jobId);
             }
 

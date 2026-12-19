@@ -68,7 +68,10 @@ public partial class MainViewModel : ObservableObject
 
     public string FreeText => DeviceReady ? $"phone free: {Fmt.Bytes(FreeBytes)}" : "no phone connected";
     [ObservableProperty] private string? _targetFolder;
-    [ObservableProperty] private string? _protectedFolder;
+    /// <summary>Protected folders of the current phone. Replaced, never mutated, so the device guard can read it from any thread.</summary>
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(HasProtectedFolders))]
+    private IReadOnlyList<string> _protectedFolders = [];
+    public bool HasProtectedFolders => ProtectedFolders.Count > 0;
     [ObservableProperty] private int _selectedTab;
 
     [ObservableProperty] private TransferJob? _resumeJob;
@@ -86,7 +89,7 @@ public partial class MainViewModel : ObservableObject
         var db = new Database(AppPaths.DatabaseFile);
         LibraryDb = new LibraryDb(db);
         Journal = new TransferJournal(db);
-        Device = new SafeDeviceClient(new AdbClient(), () => ProtectedFolder);
+        Device = new SafeDeviceClient(new AdbClient(), () => ProtectedFolders);
 
         foreach (var q in Settings.Current.Quotas) Quotas.Add(new QuotaItem { Artist = q.Artist, Count = q.Count });
 
@@ -336,7 +339,7 @@ public partial class MainViewModel : ObservableObject
             {
                 HardwareId = await Device.GetHardwareIdAsync(d.Serial);
                 var ds = Settings.ForDevice(HardwareId);
-                ProtectedFolder = ds.ProtectedFolder;
+                ProtectedFolders = ds.ProtectedFolders.ToList();
                 TargetFolder = ds.TargetFolder;
                 DeviceReady = true;
                 AutoReconnectPaused = false;
@@ -380,14 +383,14 @@ public partial class MainViewModel : ObservableObject
         };
     }
 
-    public void SetFolders(string? target, string? protectedFolder)
+    public void SetFolders(string? target, IReadOnlyList<string> protectedFolders)
     {
         if (HardwareId == null) return;
         var ds = Settings.ForDevice(HardwareId);
         ds.TargetFolder = target;
-        ds.ProtectedFolder = protectedFolder;
+        ds.ProtectedFolders = protectedFolders.ToList();
         TargetFolder = target;
-        ProtectedFolder = protectedFolder;
+        ProtectedFolders = protectedFolders.ToList();
         SaveSettings();
     }
 

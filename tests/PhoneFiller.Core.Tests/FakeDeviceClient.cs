@@ -6,11 +6,17 @@ namespace PhoneFiller.Core.Tests;
 public sealed class FakeDeviceClient : IDeviceClient
 {
     public const string Serial = "FAKE123";
+    /// <summary>What <see cref="GetHardwareIdAsync"/> returns for <see cref="Serial"/>; jobs for this phone use it.</summary>
+    public const string HardwareId = "HW-" + Serial;
     public Dictionary<string, long> Files { get; } = new(StringComparer.OrdinalIgnoreCase);
     public bool Connected { get; set; } = true;
     /// <summary>When set, the push that crosses this many total bytes "pulls the cable".</summary>
     public long? DisconnectAfterBytes { get; set; }
     public long TotalBytesPushed { get; private set; }
+    /// <summary>When set, the push that crosses this many total bytes hangs (no bytes, no error) until cancelled; once.</summary>
+    public long? StallAfterBytes { get; set; }
+    /// <summary>When true, listings throw as a failed or cut-off <c>find</c> would.</summary>
+    public bool ListingsFail { get; set; }
     public List<string> Pushes { get; } = [];
 
     private void EnsureConnected()
@@ -31,6 +37,7 @@ public sealed class FakeDeviceClient : IDeviceClient
     public Task<IReadOnlyList<RemoteEntry>> ListDirectoryAsync(string serial, string path, CancellationToken ct = default)
     {
         EnsureConnected();
+        if (ListingsFail) throw new DeviceException("listing cut off");
         var dir = RemotePath.Normalize(path).TrimEnd('/');
         var entries = new Dictionary<string, RemoteEntry>(StringComparer.OrdinalIgnoreCase);
         foreach (var p in Files.Keys.Concat(Dirs).Select(RemotePath.Normalize))
@@ -49,6 +56,7 @@ public sealed class FakeDeviceClient : IDeviceClient
     public Task<IReadOnlyList<RemoteEntry>> ListFilesRecursiveAsync(string serial, string path, CancellationToken ct = default)
     {
         EnsureConnected();
+        if (ListingsFail) throw new DeviceException("listing cut off");
         return Task.FromResult<IReadOnlyList<RemoteEntry>>(Files
             .Where(f => RemotePath.IsSameOrInside(f.Key, path) && !RemotePath.Normalize(f.Key).Equals(RemotePath.Normalize(path), StringComparison.OrdinalIgnoreCase))
             .Select(f => new RemoteEntry(RemotePath.FileName(f.Key), f.Key, false, f.Value)).ToList());
@@ -80,6 +88,11 @@ public sealed class FakeDeviceClient : IDeviceClient
                 DisconnectAfterBytes = null;
                 throw new IOException("cable pulled");
             }
+            if (StallAfterBytes is { } stall && TotalBytesPushed + n > stall)
+            {
+                StallAfterBytes = null;
+                await Task.Delay(Timeout.Infinite, ct); // a WiFi link that went quiet
+            }
             sent += n;
             TotalBytesPushed += n;
             Files[key] = sent; // partial file left behind on failure
@@ -99,7 +112,9 @@ public sealed class FakeDeviceClient : IDeviceClient
     {
         EnsureConnected();
         var f = RemotePath.Normalize(from);
-        Files[RemotePath.Normalize(to)] = Files[f];
+        var t = RemotePath.Normalize(to);
+        if (Files.ContainsKey(t) || Dirs.Contains(t)) throw new DestinationExistsException(t); // like the real one: never overwrites
+        Files[t] = Files[f];
         Files.Remove(f);
         return Task.CompletedTask;
     }

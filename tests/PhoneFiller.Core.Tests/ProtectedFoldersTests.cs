@@ -52,7 +52,7 @@ public sealed class ProtectedFoldersTests : IDisposable
         var t = LocalTrack("01 - new.mp3", 100);
         var used = new HashSet<string>();
         var items = new List<PlannedItem> { new(t, SelectionEngine.BuildRemotePath(Music, t, used, prot)) };
-        var job = _journal.CreateJob("HW", Music, clearTarget: true, 1, items);
+        var job = _journal.CreateJob(FakeDeviceClient.HardwareId, Music, clearTarget: true, 1, items);
         var outcome = await new TransferEngine(safe, _journal, () => prot).RunAsync(job, FakeDeviceClient.Serial, null, null, CancellationToken.None);
 
         Assert.Equal(JobStatus.Completed, outcome.Status);
@@ -75,7 +75,7 @@ public sealed class ProtectedFoldersTests : IDisposable
         var prot = new List<string> { Bang };
         var t = LocalTrack("01 - new.mp3", 10);
         var items = new List<PlannedItem> { new(t, Music + "/Random/A/B/01 - new.mp3") };
-        var job = _journal.CreateJob("HW", Music + "/Random", clearTarget: true, 1, items);
+        var job = _journal.CreateJob(FakeDeviceClient.HardwareId, Music + "/Random", clearTarget: true, 1, items);
         await new TransferEngine(new SafeDeviceClient(phone, () => prot), _journal, () => prot)
             .RunAsync(job, FakeDeviceClient.Serial, null, null, CancellationToken.None);
         Assert.Equal([Music + "/Random"], phone.Deletes);

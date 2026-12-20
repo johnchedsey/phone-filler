@@ -60,10 +60,12 @@ public static class SelectionEngine
         var warnings = new List<string>();
         var cap = Math.Max(0, r.CapBytes);
 
-        // 1. Drop tracks already on the phone (protected folder always; target folder in Add mode).
+        // 1. Drop tracks already on the phone (protected folder always; target folder in Add mode). Tracks are taken in
+        //    path order, not database order (which shifts as scans delete and insert rows), so a seed picks the same
+        //    tracks again for the same library and phone contents.
         int dupes = 0;
         var candidates = new List<Track>(r.Tracks.Count);
-        foreach (var t in r.Tracks)
+        foreach (var t in r.Tracks.OrderBy(t => t.Path, StringComparer.OrdinalIgnoreCase))
         {
             if (r.Protected.Contains(t) || (r.ExistingTarget?.Contains(t) ?? false)) { dupes++; continue; }
             candidates.Add(t);

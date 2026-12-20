@@ -89,15 +89,32 @@ public sealed class AppSettings
     }
 
     /// <summary>
+    /// Folders that Android or other apps own at the top of a storage volume. Replace would wipe photos, downloads and
+    /// the like, so they can't be the target (a folder of your own inside one can). Music is not on the list.
+    /// </summary>
+    public static readonly string[] SystemFolders =
+        ["Alarms", "Audiobooks", "DCIM", "Documents", "Download", "Movies", "Notifications", "Pictures", "Podcasts", "Recordings", "Ringtones"];
+
+    /// <summary>
     /// Returns an error message if the folders are unsafe, else null. A protected folder may sit inside the target
-    /// (Replace then clears everything else); the target may not be, or be inside, a protected folder.
+    /// (Replace then clears everything else); the target may not be, or be inside, a protected folder. Storage roots,
+    /// Android/ and the system folders above are refused as targets.
     /// </summary>
     public static string? ValidateFolders(string? target, IReadOnlyCollection<string> protectedFolders)
     {
         if (string.IsNullOrWhiteSpace(target)) return "Choose a target folder on the phone.";
         var t = RemotePath.Normalize(target);
-        if (t.Count(c => c == '/') < 3 || t.Equals(RemotePath.InternalStorage, StringComparison.OrdinalIgnoreCase))
+        if (RemotePath.HasDotSegment(t)) return "The target folder path can't contain '.' or '..'.";
+        if (RemotePath.IsStorageRoot(t))
             return "The target folder must be a sub-folder (e.g. /storage/emulated/0/Music/Random), not a storage root.";
+        if (RemotePath.SplitStorageRoot(t) is { Below.Length: > 0 } s)
+        {
+            if (s.Below[0].Equals("Android", StringComparison.OrdinalIgnoreCase))
+                return "The target folder can't be in Android/, where apps keep their data.";
+            if (s.Below.Length == 1 && SystemFolders.FirstOrDefault(f => f.Equals(s.Below[0], StringComparison.OrdinalIgnoreCase)) is { } sys)
+                return $"{sys} is a system folder, and Replace would delete everything in it. Choose a folder of its own, " +
+                       $"for example {RemotePath.Combine(s.Root, "Music", "Random")}.";
+        }
         if (ProtectedPaths.Covering(t, protectedFolders) is { } p)
             return RemotePath.Normalize(p).Equals(t, StringComparison.OrdinalIgnoreCase)
                 ? "The target folder can't also be a protected folder."
@@ -105,6 +122,20 @@ public sealed class AppSettings
         return null;
     }
 }
+
+public enum SettingsLoadStatus
+{
+    Ok,
+    /// <summary>No settings file yet (first run).</summary>
+    Missing,
+    /// <summary>settings.json was damaged or missing; the last good copy (settings.json.bak) was loaded instead.</summary>
+    RestoredFromBackup,
+    /// <summary>Neither settings.json nor its backup could be read. <see cref="SettingsLoadResult.Settings"/> holds defaults,
+    /// which must not be saved over the file without asking: they would forget the protected folders.</summary>
+    Unreadable,
+}
+
+public sealed record SettingsLoadResult(AppSettings Settings, SettingsLoadStatus Status, string? Problem = null);
 
 public static class SettingsStore
 {
@@ -114,27 +145,83 @@ public static class SettingsStore
         Converters = { new JsonStringEnumConverter() },
     };
 
-    public static AppSettings Load(string? path = null)
+    public static string BackupPath(string path) => path + ".bak";
+    public static string DamagedCopyPath(string path) => path + ".bad";
+
+    /// <summary>Loads the settings, or defaults when there are none. See <see cref="LoadDetailed"/> to tell the cases apart.</summary>
+    public static AppSettings Load(string? path = null) => LoadDetailed(path).Settings;
+
+    /// <summary>
+    /// Loads settings.json. A damaged file is copied to settings.json.bad and the backup from the last save is used;
+    /// if that fails too the result is <see cref="SettingsLoadStatus.Unreadable"/>. Briefly locked files are retried.
+    /// </summary>
+    public static SettingsLoadResult LoadDetailed(string? path = null)
     {
         path ??= AppPaths.SettingsFile;
-        try
+        string? problem;
+        if (!File.Exists(path))
         {
-            if (File.Exists(path))
-                return JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(path), Options) ?? new AppSettings();
+            if (TryRead(BackupPath(path), out var fromBackup, out _))
+                return new SettingsLoadResult(fromBackup, SettingsLoadStatus.RestoredFromBackup, "settings.json was missing");
+            return new SettingsLoadResult(new AppSettings(), SettingsLoadStatus.Missing);
         }
-        catch (JsonException)
-        {
-            File.Copy(path, path + ".bad", overwrite: true);
-        }
-        return new AppSettings();
+        if (TryRead(path, out var settings, out problem)) return new SettingsLoadResult(settings, SettingsLoadStatus.Ok);
+
+        try { File.Copy(path, DamagedCopyPath(path), overwrite: true); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { /* keep going: the backup may still load */ }
+        if (TryRead(BackupPath(path), out var backup, out _))
+            return new SettingsLoadResult(backup, SettingsLoadStatus.RestoredFromBackup, problem);
+        return new SettingsLoadResult(new AppSettings(), SettingsLoadStatus.Unreadable, problem);
     }
 
+    private static bool TryRead(string path, out AppSettings settings, out string? problem)
+    {
+        settings = new AppSettings();
+        problem = null;
+        for (var attempt = 0; ; attempt++)
+        {
+            try
+            {
+                // Share everything: the main app may be replacing the file while a quick-send reads it.
+                using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+                if (JsonSerializer.Deserialize<AppSettings>(fs, Options) is not { } s)
+                {
+                    problem = "settings.json is empty (null)";
+                    return false;
+                }
+                settings = s;
+                return true;
+            }
+            catch (FileNotFoundException) { problem = "the file is missing"; return false; }
+            catch (DirectoryNotFoundException) { problem = "the file is missing"; return false; }
+            catch (JsonException ex) { problem = "it is damaged: " + ex.Message; return false; }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                problem = "it could not be read: " + ex.Message;
+                if (attempt >= 5) return false;
+                Thread.Sleep(100);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Writes the settings to a temp file, flushes it to disk, and swaps it in. The previous file becomes
+    /// settings.json.bak, so a damaged file (a power cut, a bad edit) can be recovered from the last good save.
+    /// </summary>
     public static void Save(AppSettings settings, string? path = null)
     {
         path ??= AppPaths.SettingsFile;
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         var tmp = path + ".tmp";
-        File.WriteAllText(tmp, JsonSerializer.Serialize(settings, Options));
-        File.Move(tmp, path, overwrite: true);
+        var bytes = JsonSerializer.SerializeToUtf8Bytes(settings, Options);
+        using (var fs = new FileStream(tmp, FileMode.Create, FileAccess.Write, FileShare.None, 4096, FileOptions.WriteThrough))
+        {
+            fs.Write(bytes);
+            fs.Flush(flushToDisk: true);
+        }
+        if (File.Exists(path))
+            File.Replace(tmp, path, BackupPath(path), ignoreMetadataErrors: true);
+        else
+            File.Move(tmp, path);
     }
 }

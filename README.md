@@ -106,7 +106,9 @@ On the **Phone** page, browse the phone's storage:
 - **Set as TARGET folder** on the folder that should receive the random picks, for example `Music/Random`.
 
 A protected folder may be inside the target: **Replace** then empties the target except for the protected folders. The
-target itself can't be a protected folder or inside one. Folders are remembered per phone, whether it's connected by USB
+target itself can't be a protected folder or inside one. System folders (`DCIM`, `Pictures`, `Download`, `Documents`,
+`Movies`, `Podcasts` and the like, and anything in `Android/`) can't be the target either, because Replace would wipe them;
+a folder of your own inside one is fine. Folders are remembered per phone, whether it's connected by USB
 or WiFi.
 
 ### 5. Fill it
@@ -118,7 +120,11 @@ or WiFi.
    - Click **Preview** to see the picks; **Reroll** for a different set.
    - Choose Replace or Add for the target folder, then click **Start transfer**.
 
-If a transfer is interrupted, a banner offers to **resume** it the next time the phone is connected.
+A preview belongs to the phone and folders it was made for. If no phone was connected when you clicked Preview, or the
+phone, its folders or Replace/Add changed since, click **Preview** again before starting.
+
+If a transfer is interrupted, a banner offers to **resume** it the next time the phone is connected. Only one transfer
+writes to a phone at a time: while a right-click send is running, the main window waits for it, and the other way round.
 
 ## How it avoids duplicates
 
@@ -152,7 +158,9 @@ Everything lives in `%LOCALAPPDATA%\PhoneFiller`:
 | --- | --- |
 | `library.db` | The SQLite library index and transfer journal |
 | `settings.json` | Settings, phone folders and profiles |
-| `platform-tools\` | adb, if downloaded through the app |
+| `settings.json.bak` | The previous save, used automatically if `settings.json` is ever damaged |
+| `platform-tools\` | adb, if downloaded through the app (used in preference to an `adb.exe` on PATH) |
+| `phonefiller.log` | The main app's log: transfers and background errors |
 | `quicksend.log` | Log of right-click sends |
 
 To experiment without touching your real data, set the `PHONEFILLER_DATA` environment variable to another folder before

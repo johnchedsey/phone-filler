@@ -15,7 +15,7 @@ public sealed class SingleInstance : IDisposable
     /// A test copy run with PHONEFILLER_DATA (its own data folder) gets its own instance, so it can run next to the
     /// real app. Normal runs use the plain names.
     /// </summary>
-    private static string TestSuffix()
+    internal static string TestSuffix()
     {
         if (string.IsNullOrEmpty(Environment.GetEnvironmentVariable("PHONEFILLER_DATA"))) return "";
         var hash = System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(Core.AppPaths.DataDir.ToLowerInvariant()));
@@ -50,7 +50,7 @@ public sealed class SingleInstance : IDisposable
         {
             try
             {
-                using var c = new NamedPipeClientStream(".", PipeName, PipeDirection.Out);
+                using var c = new NamedPipeClientStream(".", PipeName, PipeDirection.Out, PipeOptions.CurrentUserOnly);
                 c.Connect(500);
                 using var w = new StreamWriter(c);
                 w.WriteLine("show");
@@ -68,7 +68,8 @@ public sealed class SingleInstance : IDisposable
         {
             try
             {
-                await using var server = new NamedPipeServerStream(PipeName, PipeDirection.In, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous);
+                await using var server = new NamedPipeServerStream(PipeName, PipeDirection.In, 1, PipeTransmissionMode.Byte,
+                    PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
                 await server.WaitForConnectionAsync(ct);
                 using var r = new StreamReader(server);
                 if (await r.ReadLineAsync(ct) == "show") ShowRequested?.Invoke();

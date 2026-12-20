@@ -8,24 +8,33 @@ public sealed class ProtectedPathException(string message) : DeviceException(mes
 /// </summary>
 public sealed class SafeDeviceClient(IDeviceClient inner, Func<IReadOnlyCollection<string>> protectedFolders) : IDeviceClient
 {
+    /// <summary>The phone's shell resolves "." and "..", which the path checks below don't, so such paths are refused.</summary>
+    private static void GuardShape(string path)
+    {
+        if (string.IsNullOrWhiteSpace(path))
+            throw new ProtectedPathException("Refusing an empty phone path");
+        if (RemotePath.HasDotSegment(path))
+            throw new ProtectedPathException($"Refusing a phone path with '.' or '..' in it: {path}");
+    }
+
     private void GuardWrite(string path)
     {
+        GuardShape(path);
         if (ProtectedPaths.Covering(path, protectedFolders()) is { } p)
             throw new ProtectedPathException($"Refusing to modify protected folder '{p}': {path}");
     }
 
-    private void GuardDelete(string path)
+    /// <summary>Rules for anything that disappears from its place: deleted, or moved away.</summary>
+    private void GuardRemove(string path, string verb)
     {
+        GuardShape(path);
         var folders = protectedFolders();
         if (ProtectedPaths.Covering(path, folders) is { } p)
-            throw new ProtectedPathException($"Refusing to delete '{path}': it is inside the protected folder '{p}'");
+            throw new ProtectedPathException($"Refusing to {verb} '{path}': it is inside the protected folder '{p}'");
         if (ProtectedPaths.Inside(path, folders) is [var inner1, ..])
-            throw new ProtectedPathException($"Refusing to delete '{path}': it contains the protected folder '{inner1}'");
-        var n = RemotePath.Normalize(path);
-        if (n.Count(c => c == '/') < 3) // e.g. "/", "/storage", "/storage/emulated", "/storage/emulated/0"
-            throw new ProtectedPathException($"Refusing to delete top-level path '{path}'");
-        if (RemotePath.Normalize(path).Equals(RemotePath.InternalStorage, StringComparison.OrdinalIgnoreCase))
-            throw new ProtectedPathException("Refusing to delete internal storage root");
+            throw new ProtectedPathException($"Refusing to {verb} '{path}': it contains the protected folder '{inner1}'");
+        if (RemotePath.IsStorageRoot(path)) // "/", "/storage", "/storage/emulated/0", "/storage/emulated/10", an SD card…
+            throw new ProtectedPathException($"Refusing to {verb} the top-level path '{path}'");
     }
 
     public Task<IReadOnlyList<DeviceInfo>> ListDevicesAsync(CancellationToken ct = default) => inner.ListDevicesAsync(ct);
@@ -50,14 +59,14 @@ public sealed class SafeDeviceClient(IDeviceClient inner, Func<IReadOnlyCollecti
 
     public Task MoveAsync(string serial, string from, string to, CancellationToken ct = default)
     {
-        GuardWrite(from);
+        GuardRemove(from, "move"); // moving a folder that holds a protected folder would relocate it
         GuardWrite(to);
         return inner.MoveAsync(serial, from, to, ct);
     }
 
     public Task DeleteAsync(string serial, string path, CancellationToken ct = default)
     {
-        GuardDelete(path);
+        GuardRemove(path, "delete");
         return inner.DeleteAsync(serial, path, ct);
     }
 }

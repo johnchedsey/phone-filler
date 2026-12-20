@@ -4,6 +4,8 @@ using Microsoft.Win32;
 using PhoneFiller.App.QuickSend;
 using PhoneFiller.App.Tray;
 using PhoneFiller.App.ViewModels;
+using PhoneFiller.Core;
+using PhoneFiller.Core.Settings;
 
 namespace PhoneFiller.App;
 
@@ -62,7 +64,17 @@ public partial class App : Application
         }
 
         ShutdownMode = ShutdownMode.OnExplicitShutdown; // closing the window hides it to the tray
-        _vm = new MainViewModel();
+        AppLog.Start(AppPaths.LogFile);
+        TaskScheduler.UnobservedTaskException += (_, ev) => { AppLog.Error("Unobserved task exception", ev.Exception); ev.SetObserved(); };
+        AppDomain.CurrentDomain.UnhandledException += (_, ev) => AppLog.Write("FATAL unhandled exception: " + ev.ExceptionObject);
+
+        // Before anything can save: a damaged settings file must not be replaced by defaults without asking.
+        if (LoadSettings() is not { } settings)
+        {
+            Shutdown();
+            return;
+        }
+        _vm = new MainViewModel(settings);
         try { StartupRegistration.Sync(_vm.Settings); _vm.SaveSettings(); }
         catch (Exception ex) when (ex is UnauthorizedAccessException or System.Security.SecurityException) { /* leave as is */ }
 
@@ -80,6 +92,42 @@ public partial class App : Application
         _window = new MainWindow(_vm);
         if (!background) _window.Show();
         _ = _vm.InitializeAsync(visible: !background);
+    }
+
+    /// <summary>
+    /// Loads settings.json. A damaged file is replaced by its backup from the last save (with a note to check the
+    /// protected folders); if neither can be read, the user decides between defaults and quitting. Null = quit.
+    /// </summary>
+    private static AppSettings? LoadSettings()
+    {
+        var r = SettingsStore.LoadDetailed();
+        var file = AppPaths.SettingsFile;
+        switch (r.Status)
+        {
+            case SettingsLoadStatus.RestoredFromBackup:
+                AppLog.Write($"Settings restored from {SettingsStore.BackupPath(file)}: {r.Problem}");
+                MessageBox.Show(
+                    $"Phone Filler's settings file couldn't be used ({r.Problem}), so the copy from the last save was loaded instead." +
+                    (File.Exists(SettingsStore.DamagedCopyPath(file)) ? $"\n\nThe damaged file was kept as {SettingsStore.DamagedCopyPath(file)}." : "") +
+                    "\n\nPlease check the target and protected folders on the Phone page.",
+                    "Phone Filler: settings restored", MessageBoxButton.OK, MessageBoxImage.Information);
+                return r.Settings;
+
+            case SettingsLoadStatus.Unreadable:
+                AppLog.Write($"Settings unreadable, no usable backup: {r.Problem}");
+                var kept = File.Exists(SettingsStore.DamagedCopyPath(file))
+                    ? $" (a copy of the damaged file stays in {SettingsStore.DamagedCopyPath(file)})" : "";
+                var answer = MessageBox.Show(
+                    $"Phone Filler can't read its settings file:\n\n{file}\n\n{r.Problem}\n\nNo backup could be read either.\n\n" +
+                    "Starting with default settings forgets your library folders, the phone's target folder and its PROTECTED folders, " +
+                    "so you would have to set them again before a Replace.\n\n" +
+                    $"Yes: start with default settings{kept}.\nNo: quit, so you can fix or restore the file first.",
+                    "Phone Filler: settings can't be read", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No);
+                return answer == MessageBoxResult.Yes ? r.Settings : null;
+
+            default:
+                return r.Settings;
+        }
     }
 
     private void UpdateTooltip() => _tray?.SetTooltip("Phone Filler · " + _vm!.LibraryService.Status);
@@ -146,6 +194,7 @@ public partial class App : Application
     // Keep the app alive on unexpected UI errors; the transfer journal makes any interrupted run resumable.
     private static void OnUnhandled(object sender, DispatcherUnhandledExceptionEventArgs e)
     {
+        AppLog.Error("Unhandled UI exception", e.Exception);
         MessageBox.Show(e.Exception.Message, "Phone Filler — unexpected error", MessageBoxButton.OK, MessageBoxImage.Error);
         e.Handled = true;
     }

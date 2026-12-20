@@ -276,7 +276,7 @@ public sealed class WifiSetup(IAdbCli cli, TimeSpan? pollInterval = null)
             return new WifiResult(false, "The phone doesn't seem to be on WiFi. Connect it to the same WiFi network as this PC, then try again.");
 
         status?.Report("Switching the phone to WiFi mode…");
-        var (_, output) = await cli.RunAsync($"-s {usbSerial} tcpip {UsbToWifiPort}", ct, TimeSpan.FromSeconds(15));
+        var (_, output) = await cli.RunAsync(["-s", usbSerial, "tcpip", UsbToWifiPort.ToString()], ct, TimeSpan.FromSeconds(15));
         if (!output.Contains("restarting", StringComparison.OrdinalIgnoreCase))
             return new WifiResult(false, "The phone didn't switch to WiFi mode: " + (output.Length == 0 ? "no response" : output));
 

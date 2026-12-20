@@ -22,6 +22,35 @@ public static class RemotePath
         return p;
     }
 
+    /// <summary>
+    /// True for "/", "/storage", "/storage/emulated", a user's storage ("/storage/emulated/0", "/storage/emulated/10"),
+    /// an SD card ("/storage/1234-ABCD") and anything else with fewer than three segments.
+    /// </summary>
+    public static bool IsStorageRoot(string path)
+    {
+        var segs = Normalize(path).Split('/', StringSplitOptions.RemoveEmptyEntries);
+        return segs.Length < 3 ||
+               (segs.Length == 3 && segs[0].Equals("storage", StringComparison.OrdinalIgnoreCase) &&
+                segs[1].Equals("emulated", StringComparison.OrdinalIgnoreCase));
+    }
+
+    /// <summary>
+    /// The storage root that holds <paramref name="path"/> ("/storage/emulated/0", "/storage/1234-ABCD") and the
+    /// path's segments below it; null if the path isn't under /storage.
+    /// </summary>
+    public static (string Root, string[] Below)? SplitStorageRoot(string path)
+    {
+        var segs = Normalize(path).Split('/', StringSplitOptions.RemoveEmptyEntries);
+        if (segs.Length < 2 || !segs[0].Equals("storage", StringComparison.OrdinalIgnoreCase)) return null;
+        var rootLen = segs[1].Equals("emulated", StringComparison.OrdinalIgnoreCase) ? 3 : 2;
+        if (segs.Length < rootLen) return null;
+        return ("/" + string.Join('/', segs[..rootLen]), segs[rootLen..]);
+    }
+
+    /// <summary>True if a segment is "." or "..". The phone's shell resolves them, so the guards refuse such paths.</summary>
+    public static bool HasDotSegment(string path) =>
+        path.Replace('\\', '/').Split('/').Any(s => s.Trim() is "." or "..");
+
     public static bool IsSameOrInside(string path, string parent)
     {
         var a = Normalize(path);

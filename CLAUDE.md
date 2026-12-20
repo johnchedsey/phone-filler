@@ -80,14 +80,21 @@ dotnet publish src/PhoneFiller.App -c Release -r win-x64 --self-contained -p:Pub
       scan on buffer overflow or when a missing root appears again (checked every 30 s).
     - `LibraryService`: owns the watcher and serializes every scan (manual, watcher, catch-up at start, every 6 h, after
       wake) through one gate. Deferred files are retried for up to 10 minutes. With watching off, only startup and manual
-      scans run.
+      scans run. Scan errors are logged (`AppLog`); a change batch that fails triggers a full scan so it isn't lost.
     - `LibraryDb`. `LoadStampsUnder` uses a range query (`path >= 'X\' AND path < 'X]'`) rather than `LIKE`, because paths
       can contain `_` and `%`.
-  - `Storage/Database`: the single SQLite file (WAL). Tables `tracks`, `jobs`, `job_items`.
+  - `Storage/Database`: the single SQLite file (WAL, private cache). Tables `tracks`, `jobs`, `job_items`.
+    `PRAGMA user_version` = `Database.SchemaVersion` (1); add schema changes as steps in `Migrate`.
+  - `AppLog`: the main app's `<DataDir>\phonefiller.log` (about 2 MB, one `.1`). Off until `AppLog.Start`.
   - `Device/`
     - `IDeviceClient`: everything that touches the phone.
     - `AdbClient`: **our own** client for the adb server's wire protocol (tcp 5037). It speaks host services, `shell:`,
       and the sync protocol (SEND/DATA/DONE with byte progress, STAT). No third-party adb library is used.
+      - Listings end with a marker (`ShellOutput`): `__RC=<exit code>`, or `__NODIR` for a missing folder (→ empty). A
+        missing marker (cut off) or a non-zero code throws, so a failed listing never looks like an empty folder.
+      - `MoveAsync` never overwrites (`[ -e dst ]` → `DestinationExistsException`).
+      - `GetHardwareIdAsync` caches only `ro.serialno` (retried 3×); fallbacks are per call, and a WiFi serial is never
+        used as an id.
     - `AdbCli` (behind `IAdbCli`, so tests can fake it): runs `adb.exe` for start-server; `AdbCommands` adds pair,
       connect, disconnect and `mdns services`. `RunAsync` returns `(-1, "timed out")` on its own timeout instead of throwing.
     - `WifiSetup`: the WiFi steps, UI-free and tested with `FakeAdbCli`.
@@ -100,27 +107,44 @@ dotnet publish src/PhoneFiller.App -c Release -r win-x64 --self-contained -p:Pub
       - `SwitchUsbToWifiAsync`: reads the IP via `ip -f inet addr show wlan0`, then `adb -s <usb> tcpip 5555` + connect.
       - Phones' mDNS names are `adb-<ro.serialno>-<random>`, and ro.serialno is our hardware id (`WifiNames`).
       - `AdbOutput` turns adb output into plain-English messages.
-    - `AdbLocator`: finds adb (setting → PATH → `%LOCALAPPDATA%\PhoneFiller\platform-tools` → Android SDK), or downloads
-      Google's platform-tools zip.
-    - `SafeDeviceClient`: decorator that refuses any write or move inside a protected folder, and any delete of, inside or
-      above one (or of a storage root).
+    - `AdbLocator`: finds adb (setting → `%LOCALAPPDATA%\PhoneFiller\platform-tools` → PATH → Android SDK), or downloads
+      Google's platform-tools zip. Our copy beats PATH because an old adb there may lack `pair`/`mdns`. `IAdbCli.RunAsync`
+      takes an argument list (`ProcessStartInfo.ArgumentList`).
+    - `SafeDeviceClient`: decorator that refuses any write inside a protected folder, any delete or move-away of, inside
+      or above one, any delete of a storage root (`RemotePath.IsStorageRoot`, including `/storage/emulated/10` and SD card
+      roots), and any path with a `.` or `..` segment (the phone's shell would resolve it; `Normalize` doesn't).
     - `ProtectedPaths`: `Covering`, `Inside`, `ContainsProtected` for a set of protected folders.
     - `DeviceIndex`: dedup keys for one or more phone folders. `LoadAsync` indexes the target and the protected folders,
       leaving nested protected files out of the target index (so Replace doesn't count them as freed space).
     - `RemotePath`: normalizes `/sdcard` and other aliases, does case-insensitive containment checks, sanitizes names.
   - `Selection/SelectionEngine`: a pure function (request → plan). It filters, builds units (track or album, with album
     genre = majority genre), fills artist quotas first, then shuffles with the seed and fills up to the cap. Phone paths are
-    `<target>/<AlbumArtist>/<Album>/<file>`, made unique.
+    `<target>/<AlbumArtist>/<Album>/<file>`, made unique. Candidates are taken in path order, so a seed reproduces a run
+    for the same library and phone contents whatever order the database returns.
+  - `Selection/PlanStamp`: what a preview was built from (hardware id, target, protected set, mode, whether the phone was
+    read). Start runs a plan only if `CannotStartReason(now)` is null; a preview made without a phone never runs.
   - `Transfer/`
     - `TransferJournal`: the job and its file list are persisted **before** any byte is sent.
     - `TransferEngine`:
-      - Pushes each file to `name.partial`, checks its size, then `mv`s it to the final name.
+      - Refuses (`TransferOutcome.Refused`, journal untouched) a job whose `DeviceId` isn't the connected phone's hardware
+        id, or whose phone's lease is held.
+      - `DeviceLease`: one writer per phone across processes (main app and quick-send), an exclusive lock file
+        `<DataDir>\locks\phone-<hash>.lock`. The resume banner hides while a phone's lease is held.
+      - Pushes each file to `name.partial`, checks its size, then `mv`s it to the final name (never over an existing file).
+      - A watchdog abandons a push with no bytes for `StallTimeout` (30 s); shell/sync requests have timeouts too.
       - Resume skips finished items and treats a final file of the right size as done.
       - Detects a disconnect by re-listing devices.
-      - Retries a failed file up to 3 times.
+      - Retries a failed file up to 3 times; a file that fails for good has its `.partial` removed.
       - `RequestMediaScanAsync` and `DiscardAsync`.
   - `Settings/AppSettings`: JSON. Phone folders are stored per **hardware id** (`ro.serialno`), so they survive switching
     between USB and WiFi. Also holds filter profiles.
+    - `SettingsStore.Save` writes `.tmp` with write-through and swaps it in with `File.Replace`, keeping the previous file
+      as `settings.json.bak`.
+    - `LoadDetailed` reports `Ok`/`Missing`/`RestoredFromBackup`/`Unreadable`. A damaged file is copied to `.bad` and the
+      `.bak` is used. On `Unreadable` the App asks (defaults or quit) **before** anything saves, because defaults forget
+      the protected folders.
+    - `ValidateFolders` also refuses `Android/…` and the top-level system folders (`AppSettings.SystemFolders`: DCIM,
+      Pictures, Download, …; not Music) as targets.
 - `src/PhoneFiller.App/`: WPF shell. `MainViewModel` owns the services, the shared genre facets and quotas, device polling
   (every 3 s), and the resume banner. Pages: `Views/LibraryView`, `TransferView`, `DeviceView`, `SettingsView`, each with a
   matching `ViewModels/*ViewModel`.
@@ -132,12 +156,17 @@ dotnet publish src/PhoneFiller.App -c Release -r win-x64 --self-contained -p:Pub
     pairing and manual connect, and a separate "Switch this phone to WiFi" card.
   - `MainViewModel` also owns the `LibraryService`. While the window is hidden, device polling stops and library changes only
     mark the view dirty; it reloads when the window is shown again.
+  - Device selection (`OnDeviceSelectedAsync`) clears the previous phone's folders at once and drops stale results with a
+    generation counter. Transfers don't use the selection's guard: `TransferViewModel.CreateEngine(job.DeviceId)` builds
+    an engine guarded by **that phone's** protected folders from settings (`MainViewModel.DeviceFor`/`ProtectedFor`).
+  - A change of `HardwareId`, `TargetFolder` or `ProtectedFolders` invalidates the Transfer page's preview.
+  - `LibraryViewModel.Refresh` filters and sorts on the thread pool; only the newest result is shown.
 - **Tray and lifetime** (`App.xaml.cs`, `Tray/TrayIcon.cs`, `SingleInstance.cs`, `StartupRegistration.cs`):
   - `ShutdownMode=OnExplicitShutdown`. Closing the main window hides it to the tray (a one-time balloon, `TrayHintShown`).
     Only tray **Quit** exits, after confirming if a transfer is running.
   - The tray icon is a WinForms `NotifyIcon`. The csproj sets `UseWindowsForms` but removes the `System.Windows.Forms` and
     `System.Drawing` global usings, because they clash with WPF names.
-  - Single instance: mutex `Local\PhoneFiller.Main` and pipe `PhoneFiller.Main.<user>`. A second launch (or the quick-send
+  - Single instance: mutex `Local\PhoneFiller.Main` and pipe `PhoneFiller.Main.<user>` (current-user-only pipes). A second launch (or the quick-send
     window's "Open Phone Filler") sends `show`. A second `--background` launch just exits.
   - `--background` starts with only the tray icon. "Start with Windows" writes HKCU `...\CurrentVersion\Run\PhoneFiller =
     "<exe>" --background`. On first run it is registered (the default the user chose); after that, the entry is kept
@@ -148,7 +177,8 @@ dotnet publish src/PhoneFiller.App -c Release -r win-x64 --self-contained -p:Pub
     `Directory\shell\PhoneFiller.SendAlbumToPhone`, `MultiSelectModel=Player`). Command: `PhoneFiller.exe --send "%1"`.
   - Explorer starts **one process per selected item**. `QuickSendIpc` resolves this: the first process takes the mutex
     `Local\PhoneFiller.QuickSend` and serves the pipe `PhoneFiller.QuickSend.<user>`; the others forward their path and
-    exit. The collector waits 800 ms after the last path arrives, then sends everything as one journaled job.
+    exit. The collector waits 800 ms after the last path arrives, then sends everything as one journaled job. With
+    `PHONEFILLER_DATA` set, these names get the same test suffix as `SingleInstance`.
   - `QuickSendWindow`/`QuickSendViewModel` show a small progress window. Diagnostics are appended to
     `<DataDir>\quicksend.log`.
   - Planning lives in Core: `Selection/QuickSend` (`ExpandPaths`, `Plan`).
@@ -169,6 +199,9 @@ dotnet publish src/PhoneFiller.App -c Release -r win-x64 --self-contained -p:Pub
 - Replace mode deletes only inside the target folder, keeps every protected folder in it, and runs only after a
   confirmation dialog that names the kept folders. Planned paths never land inside a protected folder
   (`SelectionEngine.BuildRemotePath` renames a clashing artist or album folder with " (2)").
+- A plan runs only on the phone, folders and mode it was previewed for, and only if the preview read the phone
+  (`PlanStamp`). The final rename never overwrites.
+- A damaged `settings.json` is never silently replaced by defaults (that would forget the protected folders).
 
 ## Conventions
 - Use async I/O and never block the UI thread. Heavy work (tag scan, planning) runs via `Task.Run`.

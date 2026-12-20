@@ -9,7 +9,9 @@ public sealed record TransferProgress(
     string? CurrentFile, long CurrentBytes, long CurrentSize,
     double BytesPerSecond, TimeSpan? Eta);
 
-public sealed record TransferOutcome(JobStatus Status, int Done, int Failed, string? Message);
+/// <param name="Refused">True when the job was not started at all (another transfer holds the phone, or the job is for a
+/// different phone). The journal is left as it was.</param>
+public sealed record TransferOutcome(JobStatus Status, int Done, int Failed, string? Message, bool Refused = false);
 
 /// <summary>Pause/resume switch the engine waits on between (and during) files.</summary>
 public sealed class PauseGate
@@ -26,25 +28,39 @@ public sealed class PauseGate
 /// with its final name is always whole. Resume = skip done items, re-check sizes, re-push the rest.
 /// Replace mode clears the target but keeps any protected folders nested inside it.
 /// </summary>
+/// <param name="protectedFolders">The protected folders of the job's phone (Replace keeps the ones inside the target).</param>
+/// <param name="leaseDir">Folder for per-phone leases (<see cref="DeviceLease"/>), so two transfers, in this process
+/// or another, never write to one phone at once. Null turns the check off (unit tests).</param>
 public sealed class TransferEngine(IDeviceClient device, TransferJournal journal,
-    Func<IReadOnlyCollection<string>>? protectedFolders = null)
+    Func<IReadOnlyCollection<string>>? protectedFolders = null, string? leaseDir = null)
 {
     public const string PartialSuffix = ".partial";
     private const int MaxAttempts = 3;
 
+    /// <summary>A push that moves no bytes for this long is abandoned (and retried if the phone is still there).</summary>
+    public TimeSpan StallTimeout { get; init; } = TimeSpan.FromSeconds(30);
+    /// <summary>Limit for single shell or sync requests (listing, size check, mkdir).</summary>
+    public TimeSpan RequestTimeout { get; init; } = TimeSpan.FromSeconds(60);
+    /// <summary>Limit for one delete while clearing the target (a large folder takes a while).</summary>
+    public TimeSpan DeleteTimeout { get; init; } = TimeSpan.FromMinutes(10);
+
     public event Action<string>? Log;
+
+    /// <summary>True while a transfer (in any Phone Filler process) is writing to the phone.</summary>
+    public bool IsPhoneBusy(string hardwareId) => leaseDir != null && DeviceLease.IsHeld(leaseDir, hardwareId);
 
     /// <summary>
     /// Empties the target. With no protected folder inside it, the folder is deleted and recreated. Otherwise only
     /// the entries that are neither protected nor on the way to a protected folder are deleted, level by level.
+    /// A listing that fails throws (it never counts as "empty"), so the target is only marked cleared when it was.
     /// </summary>
     private async Task ClearTargetAsync(string serial, string target, CancellationToken ct)
     {
         var keep = ProtectedPaths.Inside(target, protectedFolders?.Invoke());
         if (keep.Count == 0)
         {
-            await device.DeleteAsync(serial, target, ct);
-            await device.MakeDirectoryAsync(serial, target, ct);
+            await Timed(c => device.DeleteAsync(serial, target, c), DeleteTimeout, "deleting " + target, ct);
+            await Timed(c => device.MakeDirectoryAsync(serial, target, c), RequestTimeout, "creating " + target, ct);
             return;
         }
         foreach (var k in keep) Log?.Invoke($"Keeping protected folder {k}");
@@ -53,14 +69,15 @@ public sealed class TransferEngine(IDeviceClient device, TransferJournal journal
 
     private async Task ClearKeepingAsync(string serial, string dir, IReadOnlyList<string> keep, CancellationToken ct)
     {
-        foreach (var e in await device.ListDirectoryAsync(serial, dir, ct))
+        var entries = await Timed(c => device.ListDirectoryAsync(serial, dir, c), RequestTimeout, "listing " + dir, ct);
+        foreach (var e in entries)
         {
             ct.ThrowIfCancellationRequested();
             if (ProtectedPaths.IsProtected(e.FullPath, keep)) continue;
             if (e.IsDirectory && ProtectedPaths.ContainsProtected(e.FullPath, keep))
                 await ClearKeepingAsync(serial, e.FullPath, keep, ct);
             else
-                await device.DeleteAsync(serial, e.FullPath, ct);
+                await Timed(c => device.DeleteAsync(serial, e.FullPath, c), DeleteTimeout, "deleting " + e.FullPath, ct);
         }
     }
 
@@ -68,7 +85,25 @@ public sealed class TransferEngine(IDeviceClient device, TransferJournal journal
         PauseGate? pause, CancellationToken ct)
     {
         var job = journal.GetJob(jobId) ?? throw new InvalidOperationException($"Job {jobId} not found");
+        TransferOutcome Refuse(string why) => new(job.Status, 0, 0, why, Refused: true);
+
+        DeviceLease? lease = null;
+        if (leaseDir != null && (lease = DeviceLease.TryAcquire(leaseDir, job.DeviceId)) == null)
+            return Refuse("Another Phone Filler transfer is already sending to this phone. Try again when it has finished.");
+        using var _ = lease;
+
+        // The job's own phone, not just whichever phone is connected: its folders and protected set belong to it.
+        try
+        {
+            var hw = await Timed(c => device.GetHardwareIdAsync(serial, c), RequestTimeout, "reading the phone's serial number", ct);
+            if (!string.Equals(hw, job.DeviceId, StringComparison.Ordinal))
+                return Refuse("This transfer was made for a different phone than the one connected now.");
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { return Refuse("Cancelled."); }
+        catch (Exception ex) { return Refuse("Could not identify the phone: " + ex.Message); }
+
         journal.SetJobStatus(jobId, JobStatus.Running);
+        int done = 0, failed = 0;
         try
         {
             if (job.ClearTargetPending)
@@ -79,8 +114,7 @@ public sealed class TransferEngine(IDeviceClient device, TransferJournal journal
             }
 
             var items = journal.GetItems(jobId);
-            int done = items.Count(i => i.Status == ItemStatus.Done);
-            int failed = 0;
+            done = items.Count(i => i.Status == ItemStatus.Done);
             long bytesDone = items.Where(i => i.Status == ItemStatus.Done).Sum(i => i.Size);
             long bytesTotal = items.Sum(i => i.Size);
             long sessionBytes = 0;
@@ -116,8 +150,8 @@ public sealed class TransferEngine(IDeviceClient device, TransferJournal journal
                     continue;
                 }
 
-                // Already there from an earlier, interrupted run?
-                if (await device.GetFileSizeAsync(serial, item.RemotePath, ct) == item.Size)
+                // Already there from an earlier, interrupted run? (A file with its final name is always whole.)
+                if (await Timed(c => device.GetFileSizeAsync(serial, item.RemotePath, c), RequestTimeout, "checking " + item.RemotePath, ct) == item.Size)
                 {
                     journal.SetItemStatus(item.Id, ItemStatus.Done);
                     done++;
@@ -131,7 +165,7 @@ public sealed class TransferEngine(IDeviceClient device, TransferJournal journal
                 {
                     try
                     {
-                        await PushOneAsync(serial, item, createdDirs, b => Report(name, b, item.Size), pause, ct);
+                        await PushOneAsync(serial, item, createdDirs, b => Report(name, b, item.Size), ct);
                         journal.SetItemStatus(item.Id, ItemStatus.Done);
                         done++;
                         bytesDone += item.Size;
@@ -147,11 +181,12 @@ public sealed class TransferEngine(IDeviceClient device, TransferJournal journal
                     {
                         if (!await IsConnectedAsync(serial))
                             throw new DeviceDisconnectedException($"Phone disconnected during {name}", ex);
-                        if (ex is ProtectedPathException || attempt >= MaxAttempts)
+                        if (ex is ProtectedPathException or DestinationExistsException || attempt >= MaxAttempts)
                         {
                             journal.SetItemStatus(item.Id, ItemStatus.Failed, ex.Message);
                             failed++;
                             Log?.Invoke($"Failed: {name}: {ex.Message}");
+                            await TryDeleteAsync(serial, item.RemotePath + PartialSuffix); // don't leave half files behind
                             break;
                         }
                         Log?.Invoke($"Retry {attempt}/{MaxAttempts - 1}: {name}: {ex.Message}");
@@ -168,12 +203,12 @@ public sealed class TransferEngine(IDeviceClient device, TransferJournal journal
         catch (OperationCanceledException)
         {
             journal.SetJobStatus(jobId, JobStatus.Interrupted);
-            return new TransferOutcome(JobStatus.Interrupted, 0, 0, "Cancelled; the transfer can be resumed.");
+            return new TransferOutcome(JobStatus.Interrupted, done, failed, "Cancelled; the transfer can be resumed.");
         }
         catch (Exception ex)
         {
             journal.SetJobStatus(jobId, JobStatus.Interrupted);
-            return new TransferOutcome(JobStatus.Interrupted, 0, 0, $"{ex.Message} — the transfer can be resumed.");
+            return new TransferOutcome(JobStatus.Interrupted, done, failed, $"{ex.Message} — the transfer can be resumed.");
         }
     }
 
@@ -184,13 +219,8 @@ public sealed class TransferEngine(IDeviceClient device, TransferJournal journal
         {
             foreach (var item in journal.GetItems(jobId).Where(i => i.Status != ItemStatus.Done))
             {
-                var partial = item.RemotePath + PartialSuffix;
-                try
-                {
-                    if (await device.GetFileSizeAsync(serial, partial, ct) != null)
-                        await device.DeleteAsync(serial, partial, ct);
-                }
-                catch (DeviceException) { /* best effort */ }
+                ct.ThrowIfCancellationRequested();
+                await TryDeleteAsync(serial, item.RemotePath + PartialSuffix);
             }
         }
         journal.DeleteJob(jobId);
@@ -208,21 +238,70 @@ public sealed class TransferEngine(IDeviceClient device, TransferJournal journal
             $"am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d {RemotePath.Quote(uri)} 2>&1", ct)).Trim();
     }
 
-    private async Task PushOneAsync(string serial, JobItem item, HashSet<string> createdDirs, Action<long> onBytes,
-        PauseGate? pause, CancellationToken ct)
+    /// <summary>
+    /// mkdir, push to ".partial", size check, rename. A watchdog cancels the whole step when no bytes move for
+    /// <see cref="StallTimeout"/> (a WiFi link that vanished without a reset can otherwise hang a socket for a long time).
+    /// </summary>
+    private async Task PushOneAsync(string serial, JobItem item, HashSet<string> createdDirs, Action<long> onBytes, CancellationToken ct)
     {
-        var dir = RemotePath.Parent(item.RemotePath);
-        if (createdDirs.Add(dir)) await device.MakeDirectoryAsync(serial, dir, ct);
+        using var watchdog = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        void Alive() => watchdog.CancelAfter(StallTimeout);
+        var wct = watchdog.Token;
+        Alive();
+        try
+        {
+            var dir = RemotePath.Parent(item.RemotePath);
+            if (!createdDirs.Contains(dir))
+            {
+                await device.MakeDirectoryAsync(serial, dir, wct);
+                createdDirs.Add(dir);
+                Alive();
+            }
 
-        var partial = item.RemotePath + PartialSuffix;
-        var progress = new SyncProgress(onBytes);
-        await device.PushFileAsync(serial, item.LocalPath, partial, progress, ct);
+            var partial = item.RemotePath + PartialSuffix;
+            await device.PushFileAsync(serial, item.LocalPath, partial, new SyncProgress(b => { Alive(); onBytes(b); }), wct);
+            Alive();
 
-        var size = await device.GetFileSizeAsync(serial, partial, ct);
-        if (size != item.Size)
-            throw new IOException($"Size mismatch after push ({size} vs {item.Size})");
-        await device.MoveAsync(serial, partial, item.RemotePath, ct);
+            var size = await device.GetFileSizeAsync(serial, partial, wct);
+            if (size != item.Size)
+                throw new IOException($"Size mismatch after push ({size} vs {item.Size})");
+            Alive();
+            await device.MoveAsync(serial, partial, item.RemotePath, wct);
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested && watchdog.IsCancellationRequested)
+        {
+            throw new TimeoutException($"No progress for {StallTimeout.TotalSeconds:0} s");
+        }
     }
+
+    /// <summary>Best-effort removal of a leftover file (through the guard, so never in a protected folder).</summary>
+    private async Task TryDeleteAsync(string serial, string path)
+    {
+        try
+        {
+            using var cts = new CancellationTokenSource(RequestTimeout);
+            if (await device.GetFileSizeAsync(serial, path, cts.Token) != null)
+                await device.DeleteAsync(serial, path, cts.Token);
+        }
+        catch (Exception) { /* best effort: the phone may be gone */ }
+    }
+
+    private static async Task<T> Timed<T>(Func<CancellationToken, Task<T>> op, TimeSpan limit, string what, CancellationToken ct)
+    {
+        using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        cts.CancelAfter(limit);
+        try
+        {
+            return await op(cts.Token);
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
+            throw new TimeoutException($"The phone didn't answer within {limit.TotalSeconds:0} s ({what})");
+        }
+    }
+
+    private static Task Timed(Func<CancellationToken, Task> op, TimeSpan limit, string what, CancellationToken ct) =>
+        Timed(async c => { await op(c); return true; }, limit, what, ct);
 
     private async Task<bool> IsConnectedAsync(string serial)
     {

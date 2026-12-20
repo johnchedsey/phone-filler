@@ -9,8 +9,9 @@ namespace PhoneFiller.App.QuickSend;
 /// </summary>
 public sealed class QuickSendIpc : IDisposable
 {
-    private const string MutexName = @"Local\PhoneFiller.QuickSend";
-    private static string PipeName => "PhoneFiller.QuickSend." + Environment.UserName;
+    // A test copy (PHONEFILLER_DATA) gets its own names, as SingleInstance does, so it never joins the real app's selection.
+    private static readonly string MutexName = @"Local\PhoneFiller.QuickSend" + SingleInstance.TestSuffix();
+    private static string PipeName => "PhoneFiller.QuickSend." + Environment.UserName + SingleInstance.TestSuffix();
 
     private readonly Mutex _mutex;
     private readonly CancellationTokenSource _cts = new();
@@ -36,7 +37,7 @@ public sealed class QuickSendIpc : IDisposable
         {
             try
             {
-                using var client = new NamedPipeClientStream(".", PipeName, PipeDirection.Out);
+                using var client = new NamedPipeClientStream(".", PipeName, PipeDirection.Out, PipeOptions.CurrentUserOnly);
                 client.Connect(500);
                 using var w = new StreamWriter(client);
                 foreach (var p in paths) w.WriteLine(p);
@@ -56,7 +57,7 @@ public sealed class QuickSendIpc : IDisposable
         while (!ct.IsCancellationRequested)
         {
             var server = new NamedPipeServerStream(PipeName, PipeDirection.In, NamedPipeServerStream.MaxAllowedServerInstances,
-                PipeTransmissionMode.Byte, PipeOptions.Asynchronous);
+                PipeTransmissionMode.Byte, PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
             try
             {
                 await server.WaitForConnectionAsync(ct);

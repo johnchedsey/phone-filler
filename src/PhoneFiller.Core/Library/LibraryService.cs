@@ -105,14 +105,15 @@ public sealed class LibraryService : IDisposable
         try { await _gate.WaitAsync(ct); }
         catch (OperationCanceledException) { return null; }
         Interlocked.Exchange(ref _fullScanPending, 0);
-        _fullScanCts = CancellationTokenSource.CreateLinkedTokenSource(ct, _life.Token);
+        using var scanCts = CancellationTokenSource.CreateLinkedTokenSource(ct, _life.Token);
+        _fullScanCts = scanCts;
         IsFullScanRunning = true;
         Status = "Scanning library…";
         StatusChanged?.Invoke();
         try
         {
             var relay = new SyncProgress<ScanProgress>(p => { progress?.Report(p); FullScanProgress?.Invoke(p); });
-            var result = await _scanner.ScanAsync(_roots, _extensions, relay, _fullScanCts.Token);
+            var result = await _scanner.ScanAsync(_roots, _extensions, relay, scanCts.Token);
             if (result.HasChanges) LibraryChanged?.Invoke(result);
             return result;
         }
@@ -120,8 +121,16 @@ public sealed class LibraryService : IDisposable
         {
             return null;
         }
+        catch (Exception ex)
+        {
+            // Background scans are fire-and-forget: an exception here (a NAS dropping mid-scan, a database error)
+            // would otherwise vanish. The next trigger (watcher, 6-hourly, wake, manual) scans again.
+            AppLog.Error($"Library scan ({reason})", ex);
+            return null;
+        }
         finally
         {
+            _fullScanCts = null;
             IsFullScanRunning = false;
             FullScanProgress?.Invoke(null);
             _gate.Release();
@@ -138,13 +147,15 @@ public sealed class LibraryService : IDisposable
         {
             r = await _scanner.ScanPathsAsync(paths, _roots, _extensions, _life.Token);
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            RequestFullScan("change could not be processed: " + ex.Message);
-            return;
-        }
         catch (OperationCanceledException)
         {
+            return;
+        }
+        catch (Exception ex)
+        {
+            // The batch was already taken off the watcher, so scan everything rather than lose these changes.
+            AppLog.Error("Processing library changes", ex);
+            RequestFullScan("change could not be processed: " + ex.Message);
             return;
         }
         finally

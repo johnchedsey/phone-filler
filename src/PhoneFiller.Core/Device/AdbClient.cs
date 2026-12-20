@@ -30,22 +30,44 @@ public sealed class AdbClient(string host = "127.0.0.1", int port = 5037) : IDev
             if (parts.Length < 2) continue;
             var serial = parts[0];
             var model = parts.FirstOrDefault(p => p.StartsWith("model:"))?["model:".Length..].Replace('_', ' ') ?? serial;
-            var isWifi = serial.Contains(':') || serial.Contains("._adb-tls-connect.");
-            list.Add(new DeviceInfo(serial, parts[1], model, isWifi));
+            list.Add(new DeviceInfo(serial, parts[1], model, IsWifiSerial(serial)));
         }
         return list;
     }
 
+    /// <summary>A serial that names a network connection (ip:port or an mDNS service), which changes between connections.</summary>
+    public static bool IsNetworkSerial(string serial) => serial.Contains(':') || serial.Contains("._adb-tls-connect.");
+
+    /// <summary>A network serial that isn't a local port forward (localhost:5555 and the like).</summary>
+    public static bool IsWifiSerial(string serial) =>
+        IsNetworkSerial(serial) &&
+        !serial.StartsWith("localhost:", StringComparison.OrdinalIgnoreCase) &&
+        !serial.StartsWith("127.", StringComparison.Ordinal) &&
+        !serial.StartsWith("[::1]:", StringComparison.Ordinal);
+
+    /// <summary>
+    /// ro.serialno, which is the same over USB and WiFi. Only that value is cached: if it can't be read (a phone that is
+    /// still booting, a shell hiccup), a fallback is returned for this call only, so it can't stick for the session and
+    /// file the phone's folders under the wrong key. A WiFi serial is never used as an id, because it changes on
+    /// every reconnect.
+    /// </summary>
     public async Task<string> GetHardwareIdAsync(string serial, CancellationToken ct = default)
     {
         if (_hardwareIds.TryGetValue(serial, out var id)) return id;
-        foreach (var cmd in new[] { "getprop ro.serialno", "getprop ro.boot.serialno", "settings get secure android_id" })
+        static string? Clean(string raw)
         {
-            var v = (await ShellAsync(serial, cmd, ct)).Trim();
-            if (v.Length > 0 && v != "null" && !v.Contains(' ') && v != "unknown")
-                return _hardwareIds[serial] = v;
+            var v = raw.Trim();
+            return v.Length > 0 && v != "null" && v != "unknown" && !v.Contains(' ') && !v.Contains('\n') ? v : null;
         }
-        return _hardwareIds[serial] = serial;
+        for (var attempt = 0; attempt < 3; attempt++)
+        {
+            if (attempt > 0) await Task.Delay(300, ct);
+            if (Clean(await ShellAsync(serial, "getprop ro.serialno", ct)) is { } sn) return _hardwareIds[serial] = sn;
+        }
+        if (Clean(await ShellAsync(serial, "getprop ro.boot.serialno", ct)) is { } boot) return boot;
+        if (Clean(await ShellAsync(serial, "settings get secure android_id", ct)) is { } androidId) return androidId;
+        if (!IsNetworkSerial(serial)) return serial; // a USB serial is the phone's own serial number
+        throw new DeviceException("Could not read the phone's serial number. Try again in a moment.");
     }
 
     // ------------------------------------------------------------------ shell based
@@ -59,23 +81,35 @@ public sealed class AdbClient(string host = "127.0.0.1", int port = 5037) : IDev
         return Encoding.UTF8.GetString(ms.ToArray()).Replace("\r\n", "\n");
     }
 
+    /// <summary>Runs a command and returns its exit code and output (stdout and stderr).</summary>
+    private async Task<(string Rc, string Body)> ShellWithExitCodeAsync(string serial, string command, CancellationToken ct)
+    {
+        var output = await ShellAsync(serial, command + " 2>&1; echo \"" + ShellOutput.RcMarker + "$?\"", ct);
+        var idx = output.LastIndexOf(ShellOutput.RcMarker, StringComparison.Ordinal);
+        if (idx < 0) throw new DeviceException($"No exit code from device for: {command}");
+        return (output[(idx + ShellOutput.RcMarker.Length)..].Trim(), output[..idx].Trim());
+    }
+
     /// <summary>Runs a command and throws if its exit code is non-zero.</summary>
     private async Task<string> ShellCheckedAsync(string serial, string command, CancellationToken ct)
     {
-        var output = await ShellAsync(serial, command + " 2>&1; echo \"__RC=$?\"", ct);
-        var idx = output.LastIndexOf("__RC=", StringComparison.Ordinal);
-        if (idx < 0) throw new DeviceException($"No exit code from device for: {command}");
-        var rc = output[(idx + 5)..].Trim();
-        var body = output[..idx].Trim();
+        var (rc, body) = await ShellWithExitCodeAsync(serial, command, ct);
         if (rc != "0") throw new DeviceException($"Device command failed ({rc}): {command}\n{body}");
         return body;
+    }
+
+    /// <summary>Runs a listing command; "" for a folder that doesn't exist, and an error for a failed or cut-off listing.</summary>
+    private async Task<string> ListingAsync(string serial, string dir, string listCommand, CancellationToken ct)
+    {
+        var q = RemotePath.Quote(dir.TrimEnd('/') + "/");
+        var output = await ShellAsync(serial, ShellOutput.ListingCommand(q, listCommand.Replace("{dir}", q)), ct);
+        return ShellOutput.ListingBody(output, dir) ?? "";
     }
 
     public async Task<IReadOnlyList<RemoteEntry>> ListDirectoryAsync(string serial, string path, CancellationToken ct = default)
     {
         var dir = RemotePath.Normalize(path);
-        var output = await ShellAsync(serial,
-            $"find {RemotePath.Quote(dir.TrimEnd('/') + "/")} -mindepth 1 -maxdepth 1 -exec stat -c '%F|%s|%n' {{}} + 2>/dev/null", ct);
+        var output = await ListingAsync(serial, dir, "find {dir} -mindepth 1 -maxdepth 1 -exec stat -c '%F|%s|%n' {} + 2>/dev/null", ct);
         var list = new List<RemoteEntry>();
         foreach (var line in output.Split('\n', StringSplitOptions.RemoveEmptyEntries))
         {
@@ -92,8 +126,7 @@ public sealed class AdbClient(string host = "127.0.0.1", int port = 5037) : IDev
     public async Task<IReadOnlyList<RemoteEntry>> ListFilesRecursiveAsync(string serial, string path, CancellationToken ct = default)
     {
         var dir = RemotePath.Normalize(path);
-        var output = await ShellAsync(serial,
-            $"find {RemotePath.Quote(dir.TrimEnd('/') + "/")} -type f -exec stat -c '%s|%n' {{}} + 2>/dev/null", ct);
+        var output = await ListingAsync(serial, dir, "find {dir} -type f -exec stat -c '%s|%n' {} + 2>/dev/null", ct);
         var list = new List<RemoteEntry>();
         foreach (var line in output.Split('\n', StringSplitOptions.RemoveEmptyEntries))
         {
@@ -123,8 +156,18 @@ public sealed class AdbClient(string host = "127.0.0.1", int port = 5037) : IDev
     public Task MakeDirectoryAsync(string serial, string path, CancellationToken ct = default) =>
         ShellCheckedAsync(serial, $"mkdir -p {RemotePath.Quote(RemotePath.Normalize(path))}", ct);
 
-    public Task MoveAsync(string serial, string from, string to, CancellationToken ct = default) =>
-        ShellCheckedAsync(serial, $"mv -f {RemotePath.Quote(RemotePath.Normalize(from))} {RemotePath.Quote(RemotePath.Normalize(to))}", ct);
+    private const string ExistsMarker = "__EXISTS";
+
+    /// <summary>Renames a file, refusing to replace anything already at <paramref name="to"/>.</summary>
+    public async Task MoveAsync(string serial, string from, string to, CancellationToken ct = default)
+    {
+        var f = RemotePath.Quote(RemotePath.Normalize(from));
+        var t = RemotePath.Quote(RemotePath.Normalize(to));
+        var (rc, body) = await ShellWithExitCodeAsync(serial, $"if [ -e {t} ]; then echo {ExistsMarker}; false; else mv {f} {t}; fi", ct);
+        if (rc == "0") return;
+        if (body.Contains(ExistsMarker, StringComparison.Ordinal)) throw new DestinationExistsException(RemotePath.Normalize(to));
+        throw new DeviceException($"Could not rename {from} ({rc}): {body}");
+    }
 
     public Task DeleteAsync(string serial, string path, CancellationToken ct = default) =>
         ShellCheckedAsync(serial, $"rm -rf {RemotePath.Quote(RemotePath.Normalize(path))}", ct);

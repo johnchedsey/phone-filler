@@ -97,7 +97,10 @@ public partial class QuickSendViewModel : ObservableObject
 
     private async Task<bool> SendBatchAsync(List<string> paths, int round)
     {
-        var settings = SettingsStore.Load();
+        var loaded = SettingsStore.LoadDetailed();
+        if (loaded.Status == SettingsLoadStatus.Unreadable)
+            return Fail($"Phone Filler's settings can't be read ({loaded.Problem}). Open Phone Filler to sort it out.", openApp: true);
+        var settings = loaded.Settings;
         var folders = paths.Count(Directory.Exists);
         IsIndeterminate = true;
         Status = "Finding music files…";
@@ -148,6 +151,8 @@ public partial class QuickSendViewModel : ObservableObject
             return Fail($"No target folder is set for {ready[0].Model}. Open Phone Filler › Phone and choose one.", openApp: true);
         if (AppSettings.ValidateFolders(ds.TargetFolder, ds.ProtectedFolders) is { } err) return Fail(err, openApp: true);
 
+        if (DeviceLease.IsHeld(AppPaths.LocksDir, hwId))
+            return Fail("Phone Filler is already sending music to this phone. Try again when that has finished.", openApp: true);
         var protectedFolders = ds.ProtectedFolders.ToList();
         var phone = new SafeDeviceClient(adb, () => protectedFolders);
         var target = ds.TargetFolder!;
@@ -177,7 +182,7 @@ public partial class QuickSendViewModel : ObservableObject
         // --- transfer (journaled, so an interruption can be resumed from the main app)
         var journal = new TransferJournal(new Database(AppPaths.DatabaseFile));
         var jobId = journal.CreateJob(hwId, target, clearTarget: false, seed: 0, plan.Items);
-        var engine = new TransferEngine(phone, journal, () => protectedFolders);
+        var engine = new TransferEngine(phone, journal, () => protectedFolders, AppPaths.LocksDir);
         engine.Log += m => Log(m);
         IsIndeterminate = false;
         Status = $"Sending {plan.Items.Count} file(s), {Fmt.Bytes(plan.TotalBytes)} → {device.Model}";
@@ -189,6 +194,11 @@ public partial class QuickSendViewModel : ObservableObject
         var ct = _cts.Token;
         var outcome = await Task.Run(() => engine.RunAsync(jobId, device.Serial, progress, null, ct)); // off the UI thread
         Log($"outcome: {outcome.Status} {outcome.Message}");
+        if (outcome.Refused)
+        {
+            journal.DeleteJob(jobId); // never started: nothing to resume
+            return Fail(outcome.Message ?? "The transfer didn't start.", openApp: true);
+        }
 
         if (outcome.Status != JobStatus.Completed)
             return Fail((outcome.Message ?? "Transfer interrupted.") + " Open Phone Filler to resume it.", openApp: true);

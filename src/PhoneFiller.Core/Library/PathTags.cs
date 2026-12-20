@@ -6,8 +6,12 @@ namespace PhoneFiller.Core.Library;
 /// <summary>Helpers for guessing artist/title from file paths and for fuzzy matching keys.</summary>
 public static partial class PathTags
 {
-    // "01 - Title", "1-03 Title", "03. Title", "03_Title"
-    [GeneratedRegex(@"^\s*\d{1,3}(?:[-.]\d{1,3})?\s*[-._)]?\s+|^\s*\d{1,3}(?:[-.]\d{1,3})?\s*[-._)]\s*")]
+    // Stripped: "01 - Title", "1 - Title", "03. Title", "03_Title", "7) Title" (a number with a separator after it),
+    // "01 Title" (exactly two digits and a space, the usual track numbering) and "1-03 Title" / "1.03 Title" (disc-track).
+    // Kept: "7 Seconds", "101 Dalmatians" (one or three digits and a space are more likely part of the title).
+    // "99 Problems" still looks like track 99; DeviceIndex therefore also matches on the unstripped name.
+    // Alternatives in order: disc-track, number + separator, two digits + space.
+    [GeneratedRegex(@"^\s*\d{1,3}[-.]\d{1,3}(?:\s*[-._)]\s*|\s+)|^\s*\d{1,3}\s*[-._)]\s*|^\s*\d{2}\s+")]
     private static partial Regex TrackNumberPrefix();
 
     public static string StripTrackNumber(string stem)

@@ -14,7 +14,8 @@ public sealed class Database
         {
             DataSource = filePath,
             Mode = SqliteOpenMode.ReadWriteCreate,
-            Cache = SqliteCacheMode.Shared,
+            // Private cache (the default): shared-cache mode would turn WAL's "readers don't block the writer" into
+            // table locks, so library loads, scan batches and journal writes would wait on each other.
             Pooling = true,
         }.ToString();
         EnsureSchema();
@@ -77,5 +78,28 @@ public sealed class Database
             CREATE INDEX IF NOT EXISTS ix_job_items_job ON job_items(job_id, seq);
             """;
         cmd.ExecuteNonQuery();
+        Migrate(c);
+    }
+
+    /// <summary>The schema this code expects (PRAGMA user_version). Version 1 is the layout created above.</summary>
+    public const int SchemaVersion = 1;
+
+    /// <summary>
+    /// Steps an older database up to <see cref="SchemaVersion"/>, one version at a time. Databases from before
+    /// versioning (0) already have the version 1 layout, because the tables above are created if missing.
+    /// </summary>
+    private static void Migrate(SqliteConnection c)
+    {
+        using var get = c.CreateCommand();
+        get.CommandText = "PRAGMA user_version;";
+        var version = Convert.ToInt32(get.ExecuteScalar());
+        if (version > SchemaVersion)
+            throw new InvalidOperationException(
+                $"The library database was written by a newer Phone Filler (schema {version}, this version knows {SchemaVersion}).");
+        if (version == SchemaVersion) return;
+        // Future steps go here: if (version < 2) { ALTER TABLE …; } and so on.
+        using var set = c.CreateCommand();
+        set.CommandText = $"PRAGMA user_version = {SchemaVersion};";
+        set.ExecuteNonQuery();
     }
 }

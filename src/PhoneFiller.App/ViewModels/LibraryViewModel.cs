@@ -5,6 +5,7 @@ using System.Windows.Data;
 using System.Windows.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using PhoneFiller.Core;
 using PhoneFiller.Core.Library;
 
 namespace PhoneFiller.App.ViewModels;
@@ -90,11 +91,16 @@ public partial class LibraryViewModel : ObservableObject
         var artistName = SelectedArtist?.Name;
         var albumKey = SelectedAlbum?.Key;
         FilterArtists();
-        if (artistName != null)
+        _suppressRefresh = true; // restoring artist and album would each refresh; refresh once at the end instead
+        try
         {
-            SelectedArtist = _allArtists.FirstOrDefault(a => a.Name.Equals(artistName, StringComparison.OrdinalIgnoreCase));
-            if (albumKey != null) SelectedAlbum = Albums.FirstOrDefault(a => a.Key == albumKey);
+            if (artistName != null)
+            {
+                SelectedArtist = _allArtists.FirstOrDefault(a => a.Name.Equals(artistName, StringComparison.OrdinalIgnoreCase));
+                if (albumKey != null) SelectedAlbum = Albums.FirstOrDefault(a => a.Key == albumKey);
+            }
         }
+        finally { _suppressRefresh = false; }
         Refresh();
     }
 
@@ -202,20 +208,53 @@ public partial class LibraryViewModel : ObservableObject
         Refresh();
     }
 
+    private bool _suppressRefresh;
+    private int _refreshVersion;
+
+    /// <summary>
+    /// Re-filters and re-sorts the grid. The filter and multi-key sort over 50k+ tracks run off the UI thread; if
+    /// another refresh starts meanwhile, only the newest result is shown.
+    /// </summary>
     public void Refresh()
     {
+        if (_suppressRefresh) return;
+        _ = RefreshAsync();
+    }
+
+    private async Task RefreshAsync()
+    {
+        var version = ++_refreshVersion;
         var genre = _main.CurrentGenreFilter();
         var tokens = SearchText.ToLowerInvariant().Split(' ', StringSplitOptions.RemoveEmptyEntries);
         var artist = SelectedArtist?.Name;
         var album = SelectedAlbum?.Key;
+        var tracks = _main.Tracks; // replaced on reload, never mutated
+        var sortKeys = Sort.ToList();
 
-        IEnumerable<Track> q = _main.Tracks;
-        if (!genre.IsEmpty) q = q.Where(t => genre.Passes(t.GenreKeys));
-        if (artist != null) q = q.Where(t => t.MatchesArtist(artist));
-        if (album != null) q = q.Where(t => t.AlbumKey == album);
-        if (tokens.Length > 0) q = q.Where(t => tokens.All(t.SearchText.Contains));
+        List<Track> sorted;
+        long bytes = 0, ms = 0;
+        try
+        {
+            (sorted, bytes, ms) = await Task.Run(() =>
+            {
+                IEnumerable<Track> q = tracks;
+                if (!genre.IsEmpty) q = q.Where(t => genre.Passes(t.GenreKeys));
+                if (artist != null) q = q.Where(t => t.MatchesArtist(artist));
+                if (album != null) q = q.Where(t => t.AlbumKey == album);
+                if (tokens.Length > 0) q = q.Where(t => tokens.All(t.SearchText.Contains));
+                var list = ApplySortKeys(q, sortKeys).ToList();
+                long b = 0, d = 0;
+                foreach (var t in list) { b += t.Size; d += t.DurationMs; }
+                return (list, b, d);
+            });
+        }
+        catch (Exception ex)
+        {
+            AppLog.Error("Library refresh", ex);
+            return;
+        }
+        if (version != _refreshVersion) return; // a newer refresh is on its way
 
-        var sorted = ApplySortKeys(q).ToList();
         var view = new ListCollectionView(sorted);
         var groupProp = GroupBy switch
         {
@@ -229,17 +268,15 @@ public partial class LibraryViewModel : ObservableObject
         if (groupProp != null) view.GroupDescriptions.Add(new PropertyGroupDescription(groupProp));
         Rows = view;
 
-        long bytes = 0, ms = 0;
-        foreach (var t in sorted) { bytes += t.Size; ms += t.DurationMs; }
-        Status = _main.Tracks.Count == 0
+        Status = tracks.Count == 0
             ? "Library is empty — add your music folders in Settings, then click Rescan."
-            : $"{sorted.Count:N0} of {_main.Tracks.Count:N0} tracks   ·   {Fmt.Bytes(bytes)}   ·   {Fmt.LongDuration(TimeSpan.FromMilliseconds(ms))}";
+            : $"{sorted.Count:N0} of {tracks.Count:N0} tracks   ·   {Fmt.Bytes(bytes)}   ·   {Fmt.LongDuration(TimeSpan.FromMilliseconds(ms))}";
     }
 
-    private IEnumerable<Track> ApplySortKeys(IEnumerable<Track> q)
+    private static IEnumerable<Track> ApplySortKeys(IEnumerable<Track> q, IReadOnlyList<SortKey> keys)
     {
         IOrderedEnumerable<Track>? o = null;
-        foreach (var s in Sort)
+        foreach (var s in keys)
         {
             if (s.Member == "DiscTrack")
             {

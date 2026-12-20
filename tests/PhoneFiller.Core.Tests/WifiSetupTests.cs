@@ -16,8 +16,9 @@ internal sealed class FakeAdbCli : IAdbCli
         return this;
     }
 
-    public Task<(int ExitCode, string Output)> RunAsync(string arguments, CancellationToken ct = default, TimeSpan? timeout = null)
+    public Task<(int ExitCode, string Output)> RunAsync(IReadOnlyList<string> args, CancellationToken ct = default, TimeSpan? timeout = null)
     {
+        var arguments = string.Join(' ', args);
         Calls.Add(arguments);
         var key = _replies.Keys.Where(arguments.StartsWith).OrderByDescending(k => k.Length).FirstOrDefault();
         if (key == null) return Task.FromResult((1, ""));

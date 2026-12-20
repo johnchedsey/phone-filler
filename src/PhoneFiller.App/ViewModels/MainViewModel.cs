@@ -83,13 +83,16 @@ public partial class MainViewModel : ObservableObject
     private bool _polling;
     private bool _suppressGenreEvents;
 
-    public MainViewModel()
+    private readonly AdbClient _adb = new();
+
+    /// <param name="settings">Loaded by the App, which deals with a damaged settings file before anything can save over it.</param>
+    public MainViewModel(AppSettings settings)
     {
-        Settings = SettingsStore.Load();
+        Settings = settings;
         var db = new Database(AppPaths.DatabaseFile);
         LibraryDb = new LibraryDb(db);
         Journal = new TransferJournal(db);
-        Device = new SafeDeviceClient(new AdbClient(), () => ProtectedFolders);
+        Device = new SafeDeviceClient(_adb, () => ProtectedFolders);
 
         foreach (var q in Settings.Current.Quotas) Quotas.Add(new QuotaItem { Artist = q.Artist, Count = q.Count });
 
@@ -240,8 +243,21 @@ public partial class MainViewModel : ObservableObject
     public void SaveSettings()
     {
         try { SettingsStore.Save(Settings); }
-        catch (IOException) { /* next save will retry */ }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            AppLog.Write("Saving settings failed (the next save retries): " + ex.Message);
+        }
     }
+
+    /// <summary>The saved protected folders of a phone, by hardware id (not "whichever phone is selected").</summary>
+    public IReadOnlyList<string> ProtectedFor(string hardwareId) =>
+        Settings.Devices.TryGetValue(hardwareId, out var ds) ? ds.ProtectedFolders : [];
+
+    /// <summary>
+    /// A phone client guarded by one phone's own protected folders. Transfers use this for their job's phone, so the
+    /// guard follows the phone being written to even if the selection in the UI changes meanwhile.
+    /// </summary>
+    public IDeviceClient DeviceFor(string hardwareId) => new SafeDeviceClient(_adb, () => ProtectedFor(hardwareId));
 
     // ------------------------------------------------------------------ adb + phone
 
@@ -293,6 +309,8 @@ public partial class MainViewModel : ObservableObject
             if (!Equals(next, SelectedDevice)) SelectedDevice = next;
             else if (SelectedDevice == null) UpdateDeviceStatus();
             if (!Devices.Any(d => d.IsReady)) _ = TryReconnectWifiAsync();
+            // A quick-send from Explorer may have started or finished a job for this phone meanwhile.
+            if (DeviceReady && !Transfer.IsRunning) CheckForUnfinishedJobs();
         }
         finally
         {
@@ -329,16 +347,26 @@ public partial class MainViewModel : ObservableObject
 
     partial void OnSelectedDeviceChanged(DeviceInfo? value) => _ = OnDeviceSelectedAsync(value);
 
+    /// <summary>Bumped on every selection change, so a slow lookup for an earlier phone can't apply its folders to this one.</summary>
+    private int _deviceGeneration;
+
     private async Task OnDeviceSelectedAsync(DeviceInfo? d)
     {
+        var generation = ++_deviceGeneration;
+        bool Stale() => generation != _deviceGeneration;
         DeviceReady = false;
         HardwareId = null;
+        // Forget the previous phone's folders straight away: nothing may use them while no phone (or another) is selected.
+        TargetFolder = null;
+        ProtectedFolders = [];
         if (d is { IsReady: true })
         {
             try
             {
-                HardwareId = await Device.GetHardwareIdAsync(d.Serial);
-                var ds = Settings.ForDevice(HardwareId);
+                var hardwareId = await Device.GetHardwareIdAsync(d.Serial);
+                if (Stale()) return;
+                var ds = Settings.ForDevice(hardwareId);
+                HardwareId = hardwareId;
                 ProtectedFolders = ds.ProtectedFolders.ToList();
                 TargetFolder = ds.TargetFolder;
                 DeviceReady = true;
@@ -352,11 +380,13 @@ public partial class MainViewModel : ObservableObject
                     SaveSettings();
                 }
                 await RefreshFreeSpaceAsync();
+                if (Stale()) return;
                 CheckForUnfinishedJobs();
                 DevicePage.OnDeviceReady();
             }
             catch (Exception ex)
             {
+                if (Stale()) return;
                 DeviceStatus = "Phone error: " + ex.Message;
                 return;
             }
@@ -398,7 +428,9 @@ public partial class MainViewModel : ObservableObject
 
     public void CheckForUnfinishedJobs()
     {
-        if (HardwareId == null || Transfer.IsRunning) { ResumeJob = null; return; }
+        // Hidden while a transfer (here, or a quick-send in another process) is writing to this phone: its job shows as
+        // unfinished, but resuming it would run it twice.
+        if (HardwareId == null || Transfer.IsRunning || DeviceLease.IsHeld(AppPaths.LocksDir, HardwareId)) { ResumeJob = null; return; }
         ResumeJob = Journal.GetUnfinishedJobs(HardwareId).FirstOrDefault();
         if (ResumeJob is { } j)
             ResumeText = $"Unfinished transfer from {j.Created.ToLocalTime():g}: {j.DoneItems:N0} of {j.TotalItems:N0} files " +
@@ -421,7 +453,7 @@ public partial class MainViewModel : ObservableObject
         if (MessageBox.Show("Forget this unfinished transfer? Files already copied stay on the phone.", "Discard transfer",
                 MessageBoxButton.OKCancel, MessageBoxImage.Question) != MessageBoxResult.OK) return;
         ResumeJob = null;
-        await Transfer.Engine.DiscardAsync(job.Id, SelectedDevice?.Serial);
+        await Transfer.DiscardAsync(job);
         CheckForUnfinishedJobs();
     }
 }

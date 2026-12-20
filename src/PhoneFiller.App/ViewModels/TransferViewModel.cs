@@ -2,6 +2,7 @@ using System.Collections.ObjectModel;
 using System.Windows;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using PhoneFiller.Core;
 using PhoneFiller.Core.Device;
 using PhoneFiller.Core.Selection;
 using PhoneFiller.Core.Settings;
@@ -15,20 +16,39 @@ public partial class TransferViewModel : ObservableObject
     private CancellationTokenSource? _cts;
     private readonly PauseGate _pause = new();
 
-    public TransferEngine Engine { get; }
+    /// <summary>What the current <see cref="Plan"/> was built from; Start refuses to run it anywhere else.</summary>
+    private PlanStamp? _planStamp;
 
     public TransferViewModel(MainViewModel main)
     {
         _main = main;
-        Engine = new TransferEngine(main.Device, main.Journal, () => main.ProtectedFolders);
-        Engine.Log += msg => Application.Current.Dispatcher.BeginInvoke(() => AddLog(msg));
         _capGb = main.Settings.Current.CapGb;
         _albumMode = main.Settings.Current.Mode == SelectionMode.Albums;
         _seed = Random.Shared.Next(1, 1_000_000);
         main.GenreFilterChanged += () => { OnPropertyChanged(nameof(GenreSummary)); InvalidatePlan(); };
         main.Quotas.CollectionChanged += (_, _) => InvalidatePlan();
+        // A preview belongs to one phone and its folders: any change to them makes it stale.
+        main.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName is nameof(MainViewModel.HardwareId) or nameof(MainViewModel.TargetFolder) or nameof(MainViewModel.ProtectedFolders))
+                InvalidatePlan("The phone or its folders changed — click Preview again.");
+        };
         foreach (var p in main.Settings.Profiles) Profiles.Add(p);
     }
+
+    /// <summary>
+    /// An engine for one job's phone: guarded by that phone's own protected folders (from settings, by hardware id),
+    /// and holding the phone's lease while it runs so no other transfer writes to it at the same time.
+    /// </summary>
+    private TransferEngine CreateEngine(string hardwareId)
+    {
+        var engine = new TransferEngine(_main.DeviceFor(hardwareId), _main.Journal, () => _main.ProtectedFor(hardwareId), AppPaths.LocksDir);
+        engine.Log += msg => Application.Current.Dispatcher.BeginInvoke(() => AddLog(msg));
+        return engine;
+    }
+
+    private static bool PhoneBusy(string hardwareId) => DeviceLease.IsHeld(AppPaths.LocksDir, hardwareId);
+    private const string PhoneBusyText = "Another Phone Filler transfer (e.g. a Send to phone from Explorer) is writing to this phone. Try again when it has finished.";
 
     public MainViewModel Main => _main;
     public ObservableCollection<QuotaItem> Quotas => _main.Quotas;
@@ -79,11 +99,14 @@ public partial class TransferViewModel : ObservableObject
     partial void OnReplaceModeChanged(bool value) => InvalidatePlan();
     partial void OnAddModeChanged(bool value) => InvalidatePlan();
 
-    private void InvalidatePlan()
+    private void InvalidatePlan() => InvalidatePlan("Settings changed — click Preview again.");
+
+    private void InvalidatePlan(string why)
     {
         if (Plan == null) return;
         Plan = null;
-        PlanSummary = "Settings changed — click Preview again.";
+        _planStamp = null;
+        PlanSummary = why;
         PlanWarnings = "";
     }
 
@@ -91,6 +114,7 @@ public partial class TransferViewModel : ObservableObject
 
     private void AddLog(string msg)
     {
+        AppLog.Write("[transfer] " + msg);
         Log.Add($"{DateTime.Now:HH:mm:ss}  {msg}");
         while (Log.Count > 2000) Log.RemoveAt(0);
     }
@@ -141,18 +165,23 @@ public partial class TransferViewModel : ObservableObject
             var notes = new List<string>();
             DeviceIndex prot = DeviceIndex.Empty;
             DeviceIndex? target = null;
+            // Taken once, up front: the stamp must describe what this preview really read, even if the phone changes meanwhile.
+            var hardwareId = _main.DeviceReady ? _main.HardwareId : null;
+            var protectedFolders = _main.ProtectedFolders;
             string targetRoot = _main.TargetFolder ?? "/storage/emulated/0/Music/PhoneFiller";
+            var phoneIndexed = false;
 
-            if (_main.DeviceReady && _main.SelectedDevice is { } d)
+            if (hardwareId != null && _main.SelectedDevice is { IsReady: true } d)
             {
-                if (AppSettings.ValidateFolders(_main.TargetFolder, _main.ProtectedFolders) is { } err)
+                if (AppSettings.ValidateFolders(_main.TargetFolder, protectedFolders) is { } err)
                 {
                     PlanSummary = err + " (Phone page)";
                     return;
                 }
                 targetRoot = _main.TargetFolder!;
-                (prot, target) = await DeviceIndex.LoadAsync(_main.Device, d.Serial, targetRoot, _main.ProtectedFolders);
-                if (_main.ProtectedFolders.Count == 0)
+                (prot, target) = await DeviceIndex.LoadAsync(_main.Device, d.Serial, targetRoot, protectedFolders);
+                phoneIndexed = true;
+                if (protectedFolders.Count == 0)
                     notes.Add("No protected folder set: nothing is treated as already on the phone.");
                 await _main.RefreshFreeSpaceAsync();
                 var reserve = (long)(_main.Settings.ReserveGb * (1L << 30));
@@ -162,7 +191,8 @@ public partial class TransferViewModel : ObservableObject
             }
             else
             {
-                notes.Add("No phone connected: this preview ignores what is already on the phone and its free space.");
+                notes.Add("No phone connected: this preview ignores what is already on the phone and its free space. " +
+                          "It can't be started; connect the phone and click Preview again.");
             }
 
             var request = new SelectionRequest
@@ -180,6 +210,7 @@ public partial class TransferViewModel : ObservableObject
             };
             var plan = await Task.Run(() => SelectionEngine.Plan(request));
             Plan = plan;
+            _planStamp = new PlanStamp(hardwareId, targetRoot, protectedFolders, mode, phoneIndexed);
             var albums = plan.Items.Select(i => i.Track.AlbumKey).Distinct().Count();
             PlanSummary = $"{plan.Items.Count:N0} tracks from {albums:N0} albums   ·   {Fmt.Bytes(plan.TotalBytes)} of {Fmt.Bytes(plan.CapBytes)} cap   ·   " +
                           $"{plan.EligibleTracks:N0} eligible, {plan.SkippedAsDuplicates:N0} already on phone   ·   seed {plan.Seed}";
@@ -201,9 +232,18 @@ public partial class TransferViewModel : ObservableObject
     private async Task StartAsync()
     {
         if (IsRunning) return;
-        if (Plan is not { Items.Count: > 0 } plan) { MessageBox.Show("Preview a selection first.", "Phone Filler"); return; }
+        if (Plan is not { Items.Count: > 0 } plan || _planStamp is not { } stamp) { MessageBox.Show("Preview a selection first.", "Phone Filler"); return; }
         if (!_main.DeviceReady || _main.HardwareId == null) { MessageBox.Show("Connect the phone first.", "Phone Filler"); return; }
         if (AppSettings.ValidateFolders(_main.TargetFolder, _main.ProtectedFolders) is { } err) { MessageBox.Show(err, "Phone Filler"); return; }
+        var now = new PlanStamp(_main.HardwareId, _main.TargetFolder, _main.ProtectedFolders,
+            ReplaceMode ? TargetMode.Replace : TargetMode.Add, phoneIndexed: true);
+        if (stamp.CannotStartReason(now) is { } stale)
+        {
+            InvalidatePlan(stale);
+            MessageBox.Show(stale, "Phone Filler");
+            return;
+        }
+        if (PhoneBusy(_main.HardwareId)) { MessageBox.Show(PhoneBusyText, "Phone Filler"); return; }
         if (!plan.Items.All(i => RemotePath.IsSameOrInside(i.RemotePath, _main.TargetFolder!)))
         {
             MessageBox.Show("The target folder changed since the preview. Click Preview again.", "Phone Filler");
@@ -215,8 +255,15 @@ public partial class TransferViewModel : ObservableObject
 
         var jobId = _main.Journal.CreateJob(_main.HardwareId, _main.TargetFolder!, ReplaceMode, plan.Seed, plan.Items);
         Plan = null;
+        _planStamp = null;
         PlanSummary = "Transfer started.";
-        await RunJobAsync(jobId);
+        var outcome = await RunJobAsync(jobId);
+        if (outcome is { Refused: true })
+        {
+            _main.Journal.DeleteJob(jobId); // nothing happened; don't offer it for resuming
+            _main.CheckForUnfinishedJobs();
+            PlanSummary = outcome.Message ?? "The transfer didn't start.";
+        }
     }
 
     private static string ReplaceWarning(string target, IReadOnlyList<string> protectedFolders, int count)
@@ -237,6 +284,7 @@ public partial class TransferViewModel : ObservableObject
     public string? SendBlockedReason =>
         IsRunning || IsPreparingSend ? "a transfer is running" :
         !_main.DeviceReady || _main.HardwareId == null ? "no phone connected" :
+        PhoneBusy(_main.HardwareId) ? "another transfer is writing to the phone" :
         string.IsNullOrWhiteSpace(_main.TargetFolder) ? "set a target folder on the Phone page" : null;
 
     /// <summary>
@@ -254,13 +302,15 @@ public partial class TransferViewModel : ObservableObject
         }
         var d = _main.SelectedDevice!;
         var target = _main.TargetFolder!;
+        var hardwareId = _main.HardwareId!;
+        var protectedFolders = _main.ProtectedFolders;
         IsPreparingSend = true;
         SendStatus = "Checking what's already on the phone…";
         long jobId;
         QuickSendPlan plan;
         try
         {
-            var (prot, existing) = await DeviceIndex.LoadAsync(_main.Device, d.Serial, target, _main.ProtectedFolders);
+            var (prot, existing) = await DeviceIndex.LoadAsync(_main.Device, d.Serial, target, protectedFolders);
             plan = await Task.Run(() => Core.Selection.QuickSend.Plan(tracks, target, prot, existing));
             var skipped = plan.Skipped.Count;
             if (plan.Items.Count == 0)
@@ -286,7 +336,14 @@ public partial class TransferViewModel : ObservableObject
                 SendStatus = "";
                 return;
             }
-            jobId = _main.Journal.CreateJob(_main.HardwareId!, target, clearTarget: false, seed: 0, plan.Items);
+            // The phone or its folders may have changed while the phone was being read.
+            if (_main.HardwareId != hardwareId || !RemotePath.Normalize(_main.TargetFolder ?? "").Equals(RemotePath.Normalize(target), StringComparison.OrdinalIgnoreCase) ||
+                !ReferenceEquals(_main.ProtectedFolders, protectedFolders))
+            {
+                SendStatus = "The phone or its folders changed meanwhile. Try again.";
+                return;
+            }
+            jobId = _main.Journal.CreateJob(hardwareId, target, clearTarget: false, seed: 0, plan.Items);
             AddLog($"Send from Library: {plan.Items.Count:N0} track(s), {Fmt.Bytes(plan.TotalBytes)} → {target}" +
                    (skipped > 0 ? $" ({skipped:N0} already on the phone, skipped)" : ""));
         }
@@ -302,6 +359,13 @@ public partial class TransferViewModel : ObservableObject
 
         InvalidatePlan(); // a preview made before this send doesn't know about the new files
         var outcome = await RunJobAsync(jobId, resetTargetChoice: false);
+        if (outcome is { Refused: true })
+        {
+            _main.Journal.DeleteJob(jobId);
+            _main.CheckForUnfinishedJobs();
+            SendStatus = "Not sent: " + outcome.Message;
+            return;
+        }
         var skippedText = plan.Skipped.Count > 0 ? $" ({plan.Skipped.Count:N0} already there, skipped)" : "";
         SendStatus = outcome?.Status switch
         {
@@ -323,12 +387,14 @@ public partial class TransferViewModel : ObservableObject
     public async Task<TransferOutcome?> RunJobAsync(long jobId, bool resetTargetChoice = true)
     {
         if (IsRunning || _main.SelectedDevice is not { IsReady: true } d) return null;
+        if (_main.Journal.GetJob(jobId) is not { } job) return null;
         IsRunning = true;
         _main.ResumeJob = null;
         _pause.Resume();
         IsPaused = false;
+        _cts?.Dispose();
         _cts = new CancellationTokenSource();
-        var job = _main.Journal.GetJob(jobId);
+        var engine = CreateEngine(job.DeviceId);
         AddLog(job is { DoneItems: > 0 } ? $"Resuming transfer: {job.DoneItems:N0} of {job.TotalItems:N0} already done." : "Starting transfer.");
 
         var progress = new Progress<TransferProgress>(p =>
@@ -348,15 +414,19 @@ public partial class TransferViewModel : ObservableObject
         {
             // Off the UI thread: the engine's per-chunk awaits would otherwise queue behind UI work and crawl.
             var ct = _cts.Token;
-            outcome = await Task.Run(() => Engine.RunAsync(jobId, d.Serial, progress, _pause, ct));
+            outcome = await Task.Run(() => engine.RunAsync(jobId, d.Serial, progress, _pause, ct));
             AddLog(outcome.Message ?? outcome.Status.ToString());
-            if (outcome.Status == JobStatus.Completed)
+            if (outcome.Refused)
+            {
+                CurrentFileText = outcome.Message ?? "The transfer didn't start.";
+            }
+            else if (outcome.Status == JobStatus.Completed)
             {
                 if (_main.Settings.MediaScanAfterTransfer && job != null)
                 {
                     try
                     {
-                        var r = await Engine.RequestMediaScanAsync(d.Serial, job.TargetRoot);
+                        var r = await engine.RequestMediaScanAsync(d.Serial, job.TargetRoot);
                         AddLog("Asked the phone to scan for new music. " + r);
                     }
                     catch (Exception ex) { AddLog("Media scan request failed: " + ex.Message); }
@@ -378,10 +448,20 @@ public partial class TransferViewModel : ObservableObject
         {
             IsRunning = false;
             IsPaused = false;
+            _cts?.Dispose();
+            _cts = null;
             await _main.RefreshFreeSpaceAsync();
             _main.CheckForUnfinishedJobs();
         }
         return outcome;
+    }
+
+    /// <summary>Forgets an unfinished job, removing its ".partial" files if its phone is the one connected.</summary>
+    public async Task DiscardAsync(TransferJob job)
+    {
+        var serial = _main.DeviceReady && _main.HardwareId == job.DeviceId ? _main.SelectedDevice?.Serial : null;
+        try { await CreateEngine(job.DeviceId).DiscardAsync(job.Id, serial); }
+        catch (Exception ex) { AddLog("Discard failed: " + ex.Message); }
     }
 
     [RelayCommand]

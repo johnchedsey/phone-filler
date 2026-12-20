@@ -79,11 +79,13 @@ public sealed class DeviceIndex
         var segs = rel.Split('/', StringSplitOptions.RemoveEmptyEntries);
         if (segs.Length == 0) yield break;
         var stem = Path.GetFileNameWithoutExtension(segs[^1]);
-        var title = PathTags.StripTrackNumber(stem);
+        // Both the stripped and the whole name: "21 Guns.mp3" may be track 21 "Guns" or the song "21 Guns".
+        foreach (var title in new[] { PathTags.StripTrackNumber(stem), stem.Trim() }.Distinct())
+        {
+            if (segs.Length >= 3 && PathTags.ArtistTitleKey(segs[^3], title) is { } k1) yield return k1;
 
-        if (segs.Length >= 3 && PathTags.ArtistTitleKey(segs[^3], title) is { } k1) yield return k1;
-
-        var dash = title.IndexOf(" - ", StringComparison.Ordinal);
-        if (dash > 0 && PathTags.ArtistTitleKey(title[..dash], title[(dash + 3)..]) is { } k2) yield return k2;
+            var dash = title.IndexOf(" - ", StringComparison.Ordinal);
+            if (dash > 0 && PathTags.ArtistTitleKey(title[..dash], title[(dash + 3)..]) is { } k2) yield return k2;
+        }
     }
 }

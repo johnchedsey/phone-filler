@@ -44,7 +44,7 @@ public sealed class TransferEngineTests : IDisposable
     {
         var phone = new FakeDeviceClient();
         var items = MakeFiles(5, 10_000);
-        var job = _journal.CreateJob("HW", Target, clearTarget: false, seed: 1, items);
+        var job = _journal.CreateJob(FakeDeviceClient.HardwareId, Target, clearTarget: false, seed: 1, items);
         var outcome = await new TransferEngine(phone, _journal).RunAsync(job, FakeDeviceClient.Serial, null, null, CancellationToken.None);
 
         Assert.Equal(JobStatus.Completed, outcome.Status);
@@ -58,13 +58,13 @@ public sealed class TransferEngineTests : IDisposable
     {
         var phone = new FakeDeviceClient { DisconnectAfterBytes = 25_000 }; // dies inside the 3rd file
         var items = MakeFiles(5, 10_000);
-        var job = _journal.CreateJob("HW", Target, false, 1, items);
+        var job = _journal.CreateJob(FakeDeviceClient.HardwareId, Target, false, 1, items);
         var engine = new TransferEngine(phone, _journal);
 
         var first = await engine.RunAsync(job, FakeDeviceClient.Serial, null, null, CancellationToken.None);
         Assert.Equal(JobStatus.Interrupted, first.Status);
         Assert.Contains(phone.Files.Keys, k => k.EndsWith(TransferEngine.PartialSuffix)); // half file left
-        Assert.Single(_journal.GetUnfinishedJobs("HW"));
+        Assert.Single(_journal.GetUnfinishedJobs(FakeDeviceClient.HardwareId));
 
         phone.Connected = true; // plug back in
         var second = await engine.RunAsync(job, FakeDeviceClient.Serial, null, null, CancellationToken.None);
@@ -72,7 +72,7 @@ public sealed class TransferEngineTests : IDisposable
         Assert.Equal(JobStatus.Completed, second.Status);
         Assert.Equal(5, phone.Files.Count);
         Assert.DoesNotContain(phone.Files.Keys, k => k.EndsWith(TransferEngine.PartialSuffix));
-        Assert.Empty(_journal.GetUnfinishedJobs("HW"));
+        Assert.Empty(_journal.GetUnfinishedJobs(FakeDeviceClient.HardwareId));
         // the two finished files were not pushed again
         Assert.Equal(6, phone.Pushes.Count); // 2 ok + 1 broken + 3 on resume
     }
@@ -83,7 +83,7 @@ public sealed class TransferEngineTests : IDisposable
         var phone = new FakeDeviceClient();
         var items = MakeFiles(3, 1_000);
         phone.Files[items[1].RemotePath] = 1_000; // arrived before the journal update was written
-        var job = _journal.CreateJob("HW", Target, false, 1, items);
+        var job = _journal.CreateJob(FakeDeviceClient.HardwareId, Target, false, 1, items);
         await new TransferEngine(phone, _journal).RunAsync(job, FakeDeviceClient.Serial, null, null, CancellationToken.None);
         Assert.Equal(2, phone.Pushes.Count);
     }
@@ -96,7 +96,7 @@ public sealed class TransferEngineTests : IDisposable
         inner.Files[Protected + "/fav.mp3"] = 7;
         var phone = new SafeDeviceClient(inner, () => [Protected]);
         var items = MakeFiles(2, 100);
-        var job = _journal.CreateJob("HW", Target, clearTarget: true, 1, items);
+        var job = _journal.CreateJob(FakeDeviceClient.HardwareId, Target, clearTarget: true, 1, items);
         var outcome = await new TransferEngine(phone, _journal).RunAsync(job, FakeDeviceClient.Serial, null, null, CancellationToken.None);
 
         Assert.Equal(JobStatus.Completed, outcome.Status);

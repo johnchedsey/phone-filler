@@ -14,8 +14,7 @@ public static class ProtectedPaths
 
     /// <summary>True if some protected folder lies strictly inside <paramref name="folder"/> (deleting it would delete that one).</summary>
     public static bool ContainsProtected(string folder, IEnumerable<string>? folders) =>
-        Valid(folders).Any(p => RemotePath.IsSameOrInside(p, folder) &&
-                                !RemotePath.Normalize(p).Equals(RemotePath.Normalize(folder), StringComparison.OrdinalIgnoreCase));
+        Valid(folders).Any(p => RemotePath.IsSameOrInside(p, folder) && !RemotePath.IsSame(p, folder));
 
     /// <summary>The protected folders that are inside (or equal to) <paramref name="folder"/>.</summary>
     public static IReadOnlyList<string> Inside(string folder, IEnumerable<string>? folders) =>

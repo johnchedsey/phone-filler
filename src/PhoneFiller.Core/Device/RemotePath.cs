@@ -47,14 +47,33 @@ public static class RemotePath
         return ("/" + string.Join('/', segs[..rootLen]), segs[rootLen..]);
     }
 
+    /// <summary>The volume that holds <paramref name="path"/> (internal storage or an SD card), for reading its free space.</summary>
+    public static string VolumeOf(string? path) =>
+        string.IsNullOrWhiteSpace(path) ? InternalStorage : SplitStorageRoot(path)?.Root ?? InternalStorage;
+
+    /// <summary>
+    /// One Unicode spelling (NFC) for comparing names. Android's shared storage treats "é" as one character and "e" plus
+    /// a combining accent as the same name, so comparisons must too. Only for comparing: the path sent to the phone keeps
+    /// its own spelling.
+    /// </summary>
+    public static string Compose(string s)
+    {
+        try { return s.IsNormalized(NormalizationForm.FormC) ? s : s.Normalize(NormalizationForm.FormC); }
+        catch (ArgumentException) { return s; } // broken UTF-16 in a file name
+    }
+
+    /// <summary>True if both name the same file or folder on the phone (case and accent spelling don't matter).</summary>
+    public static bool IsSame(string a, string b) =>
+        Compose(Normalize(a)).Equals(Compose(Normalize(b)), StringComparison.OrdinalIgnoreCase);
+
     /// <summary>True if a segment is "." or "..". The phone's shell resolves them, so the guards refuse such paths.</summary>
     public static bool HasDotSegment(string path) =>
         path.Replace('\\', '/').Split('/').Any(s => s.Trim() is "." or "..");
 
     public static bool IsSameOrInside(string path, string parent)
     {
-        var a = Normalize(path);
-        var b = Normalize(parent);
+        var a = Compose(Normalize(path));
+        var b = Compose(Normalize(parent));
         return a.Equals(b, StringComparison.OrdinalIgnoreCase) ||
                a.StartsWith(b.TrimEnd('/') + "/", StringComparison.OrdinalIgnoreCase);
     }
@@ -91,7 +110,7 @@ public static class RemotePath
     {
         if (string.IsNullOrWhiteSpace(name)) return fallback;
         var sb = new StringBuilder(name.Length);
-        foreach (var ch in name)
+        foreach (var ch in Compose(name))
             sb.Append(ch < 32 || "\\/:*?\"<>|".Contains(ch) ? '_' : ch);
         var s = sb.ToString().Trim().TrimEnd('.', ' ');
         if (s.Length > MaxSegment)

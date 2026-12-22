@@ -117,6 +117,9 @@ dotnet publish src/PhoneFiller.App -c Release -r win-x64 --self-contained -p:Pub
     - `DeviceIndex`: dedup keys for one or more phone folders. `LoadAsync` indexes the target and the protected folders,
       leaving nested protected files out of the target index (so Replace doesn't count them as freed space).
     - `RemotePath`: normalizes `/sdcard` and other aliases, does case-insensitive containment checks, sanitizes names.
+      - Comparisons ignore how accents are encoded (`Compose`, NFC), as Android does. Paths sent to the phone keep their
+        own spelling. Use `IsSame`/`IsSameOrInside` rather than comparing strings.
+      - `VolumeOf` gives the volume to read free space from: the target may be on an SD card.
   - `Selection/SelectionEngine`: a pure function (request → plan). It filters, builds units (track or album, with album
     genre = majority genre), fills artist quotas first, then shuffles with the seed and fills up to the cap. Phone paths are
     `<target>/<AlbumArtist>/<Album>/<file>`, made unique. Candidates are taken in path order, so a seed reproduces a run
@@ -134,12 +137,13 @@ dotnet publish src/PhoneFiller.App -c Release -r win-x64 --self-contained -p:Pub
       - A watchdog abandons a push with no bytes for `StallTimeout` (30 s); shell/sync requests have timeouts too.
       - Resume skips finished items and treats a final file of the right size as done.
       - Detects a disconnect by re-listing devices.
+      - A full phone stops the job as `Interrupted` (`PhoneFullException`), so the rest can be resumed after freeing space.
       - Retries a failed file up to 3 times; a file that fails for good has its `.partial` removed.
       - `RequestMediaScanAsync` and `DiscardAsync`.
   - `Settings/AppSettings`: JSON. Phone folders are stored per **hardware id** (`ro.serialno`), so they survive switching
     between USB and WiFi. Also holds filter profiles.
     - `SettingsStore.Save` writes `.tmp` with write-through and swaps it in with `File.Replace`, keeping the previous file
-      as `settings.json.bak`.
+      as `settings.json.bak` (unless that file is damaged: then the good backup is kept).
     - `LoadDetailed` reports `Ok`/`Missing`/`RestoredFromBackup`/`Unreadable`. A damaged file is copied to `.bad` and the
       `.bak` is used. On `Unreadable` the App asks (defaults or quit) **before** anything saves, because defaults forget
       the protected folders.
@@ -177,7 +181,8 @@ dotnet publish src/PhoneFiller.App -c Release -r win-x64 --self-contained -p:Pub
     `Directory\shell\PhoneFiller.SendAlbumToPhone`, `MultiSelectModel=Player`). Command: `PhoneFiller.exe --send "%1"`.
   - Explorer starts **one process per selected item**. `QuickSendIpc` resolves this: the first process takes the mutex
     `Local\PhoneFiller.QuickSend` and serves the pipe `PhoneFiller.QuickSend.<user>`; the others forward their path and
-    exit. The collector waits 800 ms after the last path arrives, then sends everything as one journaled job. With
+    exit. The collector waits 800 ms after the last path arrives, then sends everything as one journaled job. It keeps
+    collecting while its window is open, also after an error or a finished send. With
     `PHONEFILLER_DATA` set, these names get the same test suffix as `SingleInstance`.
   - `QuickSendWindow`/`QuickSendViewModel` show a small progress window. Diagnostics are appended to
     `<DataDir>\quicksend.log`.
@@ -197,7 +202,7 @@ dotnet publish src/PhoneFiller.App -c Release -r win-x64 --self-contained -p:Pub
 - Refuse a target that is, or is inside, a protected folder (`AppSettings.ValidateFolders`), and refuse storage roots as
   targets. Protected folders inside the target are allowed.
 - Replace mode deletes only inside the target folder, keeps every protected folder in it, and runs only after a
-  confirmation dialog that names the kept folders. Planned paths never land inside a protected folder
+  confirmation dialog that names the kept folders. Resuming a Replace whose clear hadn't finished asks again. Planned paths never land inside a protected folder
   (`SelectionEngine.BuildRemotePath` renames a clashing artist or album folder with " (2)").
 - A plan runs only on the phone, folders and mode it was previewed for, and only if the preview read the phone
   (`PlanStamp`). The final rename never overwrites.

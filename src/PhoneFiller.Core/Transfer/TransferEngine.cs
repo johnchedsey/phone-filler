@@ -181,6 +181,12 @@ public sealed class TransferEngine(IDeviceClient device, TransferJournal journal
                     {
                         if (!await IsConnectedAsync(serial))
                             throw new DeviceDisconnectedException($"Phone disconnected during {name}", ex);
+                        if (ex is not (ProtectedPathException or DestinationExistsException) && await IsPhoneFullAsync(serial, item, ex))
+                        {
+                            // Every later file would fail too. Stop here: this file and the rest stay pending for a resume.
+                            Log?.Invoke($"The phone is full: {name} didn't fit.");
+                            throw new PhoneFullException(ex);
+                        }
                         if (ex is ProtectedPathException or DestinationExistsException || attempt >= MaxAttempts)
                         {
                             journal.SetItemStatus(item.Id, ItemStatus.Failed, ex.Message);
@@ -274,6 +280,22 @@ public sealed class TransferEngine(IDeviceClient device, TransferJournal journal
         }
     }
 
+    /// <summary>
+    /// Whether a failed push failed for lack of space: the phone said so, or what is free (once the half-written file
+    /// is removed) is less than the file needs.
+    /// </summary>
+    private async Task<bool> IsPhoneFullAsync(string serial, JobItem item, Exception ex)
+    {
+        await TryDeleteAsync(serial, item.RemotePath + PartialSuffix);
+        if (ex.Message.Contains("No space left", StringComparison.OrdinalIgnoreCase)) return true;
+        try
+        {
+            using var cts = new CancellationTokenSource(RequestTimeout);
+            return await device.GetFreeSpaceAsync(serial, RemotePath.VolumeOf(item.RemotePath), cts.Token) < item.Size;
+        }
+        catch (Exception) { return false; } // unknown: treat it as an ordinary failure
+    }
+
     /// <summary>Best-effort removal of a leftover file (through the guard, so never in a protected folder).</summary>
     private async Task TryDeleteAsync(string serial, string path)
     {
@@ -323,5 +345,8 @@ public sealed class TransferEngine(IDeviceClient device, TransferJournal journal
         public void Report(long value) => a(value);
     }
 }
+
+public sealed class PhoneFullException(Exception inner)
+    : DeviceException("The phone is full. Free up some space on it first", inner);
 
 public sealed class DeviceDisconnectedException(string message, Exception inner) : DeviceException(message, inner);

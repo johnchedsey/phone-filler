@@ -16,11 +16,12 @@ namespace PhoneFiller.App.QuickSend;
 public partial class QuickSendViewModel : ObservableObject
 {
     private static readonly TimeSpan QuietPeriod = TimeSpan.FromMilliseconds(800);
+    private static readonly TimeSpan CloseAfterSuccess = TimeSpan.FromSeconds(5);
 
     private readonly List<string> _pending = [];
     private readonly object _lock = new();
     private DateTime _lastReceived = DateTime.UtcNow;
-    private readonly CancellationTokenSource _cts = new();
+    private CancellationTokenSource _cts = new();
     private readonly string _logFile = Path.Combine(AppPaths.DataDir, "quicksend.log");
 
     [ObservableProperty] private string _title = "Send to phone";
@@ -65,34 +66,61 @@ public partial class QuickSendViewModel : ObservableObject
         catch (IOException) { /* diagnostics only */ }
     }
 
+    /// <summary>
+    /// Sends batches for as long as the window is open. While it is, this process collects every new right-click send
+    /// (see <see cref="QuickSendIpc"/>), so it must keep taking them after an error or a finished send too.
+    /// </summary>
     public async Task RunAsync()
     {
-        try
+        for (var round = 1; ; round++)
         {
-            // Explorer starts the other processes over a few hundred ms; wait until they've all reported in.
-            while (DateTime.UtcNow - _lastReceived < QuietPeriod)
-                await Task.Delay(100);
-
-            var round = 0;
-            List<string> batch;
-            while ((batch = TakePending()).Count > 0)
+            bool ok;
+            try
             {
-                round++;
-                if (!await SendBatchAsync(batch, round)) return;
-                await Task.Delay(QuietPeriod); // pick up stragglers that arrived during the transfer
+                // Explorer starts the other processes over a few hundred ms; wait until they've all reported in.
+                while (DateTime.UtcNow - _lastReceived < QuietPeriod)
+                    await Task.Delay(100, _cts.Token);
+                ok = await SendBatchAsync(TakePending(), round);
+            }
+            catch (OperationCanceledException) when (_cts.IsCancellationRequested)
+            {
+                RequestClose?.Invoke();
+                return;
+            }
+            catch (Exception ex)
+            {
+                ok = Fail("Something went wrong: " + ex.Message);
             }
             IsWorking = false;
-            await Task.Delay(TimeSpan.FromSeconds(5), _cts.Token);
-            RequestClose?.Invoke();
+
+            // Close by itself after a success; an error stays up until it is closed or something new is sent.
+            var shownAt = DateTime.UtcNow;
+            while (!HasPending)
+            {
+                if (ok && DateTime.UtcNow - shownAt >= CloseAfterSuccess)
+                {
+                    RequestClose?.Invoke();
+                    return;
+                }
+                await Task.Delay(100);
+            }
+            StartOver();
         }
-        catch (OperationCanceledException)
-        {
-            RequestClose?.Invoke();
-        }
-        catch (Exception ex)
-        {
-            Fail("Something went wrong: " + ex.Message);
-        }
+    }
+
+    private bool HasPending { get { lock (_lock) return _pending.Count > 0; } }
+
+    /// <summary>Clears the last result before the next batch.</summary>
+    private void StartOver()
+    {
+        if (_cts.IsCancellationRequested) _cts = new CancellationTokenSource();
+        IsError = false;
+        ShowOpenApp = false;
+        IsWorking = true;
+        IsIndeterminate = true;
+        Percent = 0;
+        Detail = "";
+        Status = "Collecting selected files…";
     }
 
     private async Task<bool> SendBatchAsync(List<string> paths, int round)
@@ -173,7 +201,7 @@ public partial class QuickSendViewModel : ObservableObject
             return true;
         }
 
-        var free = await phone.GetFreeSpaceAsync(device.Serial, RemotePath.InternalStorage, _cts.Token);
+        var free = await phone.GetFreeSpaceAsync(device.Serial, RemotePath.VolumeOf(target), _cts.Token);
         var reserve = (long)(settings.ReserveGb * (1L << 30));
         if (plan.TotalBytes > free - reserve)
             return Fail($"Not enough space: needs {Fmt.Bytes(plan.TotalBytes)}, the phone has {Fmt.Bytes(Math.Max(0, free - reserve))} available " +
@@ -234,7 +262,11 @@ public partial class QuickSendViewModel : ObservableObject
     [RelayCommand]
     private void Cancel()
     {
-        if (IsWorking) _cts.Cancel();
+        if (IsWorking)
+        {
+            TakePending(); // Cancel covers what is still queued as well
+            _cts.Cancel();
+        }
         else RequestClose?.Invoke();
     }
 

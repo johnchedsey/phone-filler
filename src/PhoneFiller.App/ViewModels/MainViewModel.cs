@@ -397,8 +397,12 @@ public partial class MainViewModel : ObservableObject
     public async Task RefreshFreeSpaceAsync()
     {
         if (SelectedDevice is not { IsReady: true } d) return;
-        try { FreeBytes = await Device.GetFreeSpaceAsync(d.Serial, RemotePath.InternalStorage); }
-        catch (DeviceException) { FreeBytes = 0; }
+        var volume = RemotePath.VolumeOf(TargetFolder); // the target may be on an SD card
+        long free;
+        try { free = await Device.GetFreeSpaceAsync(d.Serial, volume); }
+        catch (Exception ex) when (ex is DeviceException or IOException) { free = 0; }
+        if (SelectedDevice?.Serial != d.Serial || RemotePath.VolumeOf(TargetFolder) != volume) return; // a newer read is on its way
+        FreeBytes = free;
         UpdateDeviceStatus();
     }
 
@@ -422,6 +426,7 @@ public partial class MainViewModel : ObservableObject
         TargetFolder = target;
         ProtectedFolders = protectedFolders.ToList();
         SaveSettings();
+        _ = RefreshFreeSpaceAsync(); // the new target may be on another volume
     }
 
     // ------------------------------------------------------------------ resume
@@ -441,6 +446,21 @@ public partial class MainViewModel : ObservableObject
     private async Task ResumeTransferAsync()
     {
         if (ResumeJob is not { } job) return;
+        if (job.ClearTargetPending)
+        {
+            // A Replace that stopped before the target was cleared: resuming deletes, and the target or the protected
+            // folders may have changed since it was confirmed. Check and ask again.
+            var protectedFolders = ProtectedFor(job.DeviceId);
+            if (AppSettings.ValidateFolders(job.TargetRoot, protectedFolders) is { } err)
+            {
+                MessageBox.Show($"This transfer can't be resumed: {err}\n\nDiscard it and start a new one.", "Resume transfer");
+                return;
+            }
+            if (MessageBox.Show("This transfer stopped before the target folder was completely cleared.\n\n" +
+                                TransferViewModel.ReplaceWarning(job.TargetRoot, protectedFolders, job.TotalItems - job.DoneItems),
+                    "Resume: replace target folder", MessageBoxButton.OKCancel, MessageBoxImage.Warning) != MessageBoxResult.OK)
+                return;
+        }
         ResumeJob = null;
         SelectedTab = 1;
         await Transfer.RunJobAsync(job.Id);

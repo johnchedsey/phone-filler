@@ -12,7 +12,7 @@
     tag each new version as vX.Y.Z.
   -->
   <PropertyGroup>
-    <Version>0.6.0</Version>
+    <Version>0.6.1</Version>
     <Product>Phone Filler</Product>
     <!-- Keep InformationalVersion as plain X.Y.Z (the SDK would append "+<commit hash>"). -->
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>

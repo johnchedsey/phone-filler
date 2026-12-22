@@ -156,6 +156,7 @@ public static class SelectionEngine
     public static string BuildRemotePath(string targetRoot, Track t, HashSet<string> used, IReadOnlyCollection<string>? avoid = null)
     {
         var root = RemotePath.Normalize(targetRoot);
+        bool Use(string p) => used.Add(RemotePath.Compose(p)); // the target's own name may have separate accents
         var artist = RemotePath.SanitizeSegment(t.EffectiveAlbumArtist, "Unknown Artist");
         var album = RemotePath.SanitizeSegment(t.Album, "Unknown Album");
         for (int i = 2; ProtectedPaths.IsProtected(RemotePath.Combine(root, artist), avoid) && i < 100; i++)
@@ -167,7 +168,7 @@ public static class SelectionEngine
         var path = RemotePath.Combine(dir, name);
         var stem = Path.GetFileNameWithoutExtension(name);
         var ext = Path.GetExtension(name);
-        for (int i = 2; !used.Add(path); i++)
+        for (int i = 2; !Use(path); i++)
             path = RemotePath.Combine(dir, $"{stem} ({i}){ext}");
         return path;
     }

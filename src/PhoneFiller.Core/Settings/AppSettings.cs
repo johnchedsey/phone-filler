@@ -116,7 +116,7 @@ public sealed class AppSettings
                        $"for example {RemotePath.Combine(s.Root, "Music", "Random")}.";
         }
         if (ProtectedPaths.Covering(t, protectedFolders) is { } p)
-            return RemotePath.Normalize(p).Equals(t, StringComparison.OrdinalIgnoreCase)
+            return RemotePath.IsSame(p, t)
                 ? "The target folder can't also be a protected folder."
                 : $"The target folder can't be inside the protected folder {p}.";
         return null;
@@ -204,9 +204,17 @@ public static class SettingsStore
         }
     }
 
+    private static bool IsDamaged(string path)
+    {
+        try { return JsonSerializer.Deserialize<AppSettings>(File.ReadAllBytes(path), Options) is null; }
+        catch (JsonException) { return true; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return false; }
+    }
+
     /// <summary>
     /// Writes the settings to a temp file, flushes it to disk, and swaps it in. The previous file becomes
     /// settings.json.bak, so a damaged file (a power cut, a bad edit) can be recovered from the last good save.
+    /// A damaged settings.json never replaces the backup.
     /// </summary>
     public static void Save(AppSettings settings, string? path = null)
     {
@@ -220,7 +228,7 @@ public static class SettingsStore
             fs.Flush(flushToDisk: true);
         }
         if (File.Exists(path))
-            File.Replace(tmp, path, BackupPath(path), ignoreMetadataErrors: true);
+            File.Replace(tmp, path, IsDamaged(path) ? null : BackupPath(path), ignoreMetadataErrors: true);
         else
             File.Move(tmp, path);
     }

@@ -18,6 +18,9 @@ public sealed class FakeDeviceClient : IDeviceClient
     /// <summary>When true, listings throw as a failed or cut-off <c>find</c> would.</summary>
     public bool ListingsFail { get; set; }
     public List<string> Pushes { get; } = [];
+    public long FreeBytes { get; set; } = 100L << 30;
+    /// <summary>When set, every push fails with this message (after creating the file).</summary>
+    public string? PushError { get; set; }
 
     private void EnsureConnected()
     {
@@ -68,7 +71,7 @@ public sealed class FakeDeviceClient : IDeviceClient
         return Task.FromResult(Files.TryGetValue(RemotePath.Normalize(path), out var s) ? s : (long?)null);
     }
 
-    public Task<long> GetFreeSpaceAsync(string serial, string path, CancellationToken ct = default) => Task.FromResult(100L << 30);
+    public Task<long> GetFreeSpaceAsync(string serial, string path, CancellationToken ct = default) => Task.FromResult(FreeBytes);
 
     public async Task PushFileAsync(string serial, string localPath, string remotePath, IProgress<long>? bytesSent, CancellationToken ct = default)
     {
@@ -78,6 +81,7 @@ public sealed class FakeDeviceClient : IDeviceClient
         var len = new FileInfo(localPath).Length;
         long sent = 0;
         Files[key] = 0;
+        if (PushError != null) throw new DeviceException(PushError);
         while (sent < len)
         {
             ct.ThrowIfCancellationRequested();

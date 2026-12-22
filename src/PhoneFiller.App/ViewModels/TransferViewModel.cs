@@ -266,7 +266,7 @@ public partial class TransferViewModel : ObservableObject
         }
     }
 
-    private static string ReplaceWarning(string target, IReadOnlyList<string> protectedFolders, int count)
+    internal static string ReplaceWarning(string target, IReadOnlyList<string> protectedFolders, int count)
     {
         var inside = ProtectedPaths.Inside(target, protectedFolders);
         var text = inside.Count == 0

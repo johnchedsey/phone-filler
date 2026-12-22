@@ -18,7 +18,7 @@ public sealed class DeviceIndex
     public IReadOnlyList<string> Roots { get; }
     public int FileCount { get; }
     public long TotalBytes { get; }
-    /// <summary>All existing remote paths (normalized), so new files never overwrite one by accident.</summary>
+    /// <summary>All existing remote paths (normalized, composed accents like planned paths), so new files never overwrite one by accident.</summary>
     public HashSet<string> Paths { get; } = new(StringComparer.OrdinalIgnoreCase);
 
     public DeviceIndex(string root, IEnumerable<RemoteEntry> files, IEnumerable<string>? exclude = null)
@@ -36,7 +36,7 @@ public sealed class DeviceIndex
             if (ex is { Count: > 0 } && ProtectedPaths.IsProtected(f.FullPath, ex)) continue;
             FileCount++;
             TotalBytes += f.Size;
-            Paths.Add(RemotePath.Normalize(f.FullPath));
+            Paths.Add(RemotePath.Compose(RemotePath.Normalize(f.FullPath)));
             _nameSize.Add(NameSizeKey(f.Name, f.Size));
             foreach (var k in PathKeys(f.FullPath)) _artistTitle.Add(k);
         }
@@ -68,7 +68,7 @@ public sealed class DeviceIndex
         return k2 != null && _artistTitle.Contains(k2);
     }
 
-    private static string NameSizeKey(string name, long size) => name + "|" + size;
+    private static string NameSizeKey(string name, long size) => RemotePath.Compose(name) + "|" + size;
 
     /// <summary>Guesses artist|title keys from ".../Artist/Album/NN - Title.ext" and "Artist - Title.ext".</summary>
     private IEnumerable<string> PathKeys(string fullPath)

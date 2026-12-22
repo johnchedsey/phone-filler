@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using PhoneFiller.Core.Library;
 
 namespace PhoneFiller.Core.Device;
@@ -6,7 +7,7 @@ namespace PhoneFiller.Core.Device;
 /// What is already in a phone folder, keyed for duplicate detection:
 /// primary = filename + size (files were copied from this library), fallback = normalized artist|title from the path.
 /// </summary>
-public sealed class DeviceIndex
+public sealed partial class DeviceIndex
 {
     private readonly HashSet<string> _nameSize = new(StringComparer.OrdinalIgnoreCase);
     private readonly HashSet<string> _artistTitle = new(StringComparer.Ordinal);
@@ -38,6 +39,10 @@ public sealed class DeviceIndex
             TotalBytes += f.Size;
             Paths.Add(RemotePath.Compose(RemotePath.Normalize(f.FullPath)));
             _nameSize.Add(NameSizeKey(f.Name, f.Size));
+            // "Song (2).mp3" may be our copy of a second "Song.mp3" (SelectionEngine.BuildRemotePath numbers clashing
+            // names). The size still has to match, so the first "Song.mp3" isn't mistaken for it.
+            if (CopyNumber().Replace(f.Name, "") is var original && original != f.Name)
+                _nameSize.Add(NameSizeKey(original, f.Size));
             foreach (var k in PathKeys(f.FullPath)) _artistTitle.Add(k);
         }
     }
@@ -69,6 +74,10 @@ public sealed class DeviceIndex
         var k2 = PathTags.ArtistTitleKey(t.AlbumArtist, t.Title);
         return k2 != null && _artistTitle.Contains(k2);
     }
+
+    /// <summary>The " (2)" before the extension of a numbered copy.</summary>
+    [GeneratedRegex(@"(?<=\S) \(\d+\)(?=(\.[^.]*)?$)")]
+    private static partial Regex CopyNumber();
 
     private static string NameSizeKey(string name, long size) => RemotePath.Compose(name) + "|" + size;
 

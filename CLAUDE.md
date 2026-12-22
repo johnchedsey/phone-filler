@@ -17,6 +17,7 @@ Windows desktop app that indexes a large PC music library (50k+ tracks, mixed fo
 - **Protected folders** (one or more per phone, `DeviceSettings.ProtectedFolders`) hold long-term music. The app scans
   them, **never modifies them**, and skips any library track already in one. They show a 🔒 in the UI.
   - Their files were copied from this PC library, so a duplicate is matched on **filename + file size**.
+    A numbered copy the app made for a clashing name ("Song (2).mp3") also matches as "Song.mp3" with its own size.
   - Fallback match: a normalized `artist|title` guessed from the phone path.
   - Settings from before v0.4 had one `ProtectedFolder`; it is still read (`LegacyProtectedFolder`) but not written.
 - **Target folder** receives the random picks. **Every run asks**: Replace (clear the target, then refill) or Add (top up and

@@ -119,6 +119,27 @@ public sealed class ReviewFixesTests : IDisposable
         Assert.True(new DeviceIndex(Music, [new RemoteEntry(name, path, false, 5)]).Contains(track));
     }
 
+    // ------------------------------------------------------------------ clashing names
+
+    [Theory]
+    [InlineData("Song.mp3")]
+    [InlineData("Song (Live).mp3")]
+    [InlineData("Song (2).mp3")] // a PC name that already looks like a numbered copy
+    public void Tracks_with_the_same_file_name_are_all_recognised_after_sending(string name)
+    {
+        // Same artist, album and file name from three folders, with titles the path can't reveal.
+        var tracks = Enumerable.Range(1, 3).Select(i => new Track
+            { Path = $@"C:\m\CD{i}\{name}", Size = 100 + i, Artist = "A", AlbumArtist = "A", Album = "B", Title = "Title " + i }).ToList();
+        var sent = QuickSend.Plan(tracks, Music, DeviceIndex.Empty, new DeviceIndex(Music, [])).Items;
+        Assert.Equal(3, sent.Select(i => i.RemotePath).Distinct().Count());
+
+        var onPhone = new DeviceIndex(Music, sent.Select(i => new RemoteEntry(RemotePath.FileName(i.RemotePath), i.RemotePath, false, i.Track.Size)));
+        Assert.Empty(QuickSend.Plan(tracks, Music, DeviceIndex.Empty, onPhone).Items);
+
+        // Another track with that name but its own size is still new.
+        Assert.False(onPhone.Contains(new Track { Path = $@"C:\m\CD4\{name}", Size = 999, Artist = "A", Album = "B", Title = "Title 4" }));
+    }
+
     // ------------------------------------------------------------------ adb dropping the connection
 
     [Fact]

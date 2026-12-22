@@ -18,6 +18,7 @@ public sealed class FakeDeviceClient : IDeviceClient
     /// <summary>When true, listings throw as a failed or cut-off <c>find</c> would.</summary>
     public bool ListingsFail { get; set; }
     public List<string> Pushes { get; } = [];
+    public int SizeChecks { get; private set; }
     public long FreeBytes { get; set; } = 100L << 30;
     /// <summary>When set, every push fails with this message (after creating the file).</summary>
     public string? PushError { get; set; }
@@ -68,6 +69,7 @@ public sealed class FakeDeviceClient : IDeviceClient
     public Task<long?> GetFileSizeAsync(string serial, string path, CancellationToken ct = default)
     {
         EnsureConnected();
+        SizeChecks++;
         return Task.FromResult(Files.TryGetValue(RemotePath.Normalize(path), out var s) ? s : (long?)null);
     }
 

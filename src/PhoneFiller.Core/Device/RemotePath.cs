@@ -7,6 +7,8 @@ public static class RemotePath
 {
     public const string InternalStorage = "/storage/emulated/0";
     private const int MaxSegment = 120;
+    /// <summary>Android allows 255 UTF-8 bytes per name; this leaves room for " (2)" and ".partial".</summary>
+    private const int MaxSegmentBytes = 240;
 
     /// <summary>Canonical form: forward slashes, no trailing slash, aliases (/sdcard etc.) mapped to /storage/emulated/0.</summary>
     public static string Normalize(string path)
@@ -113,12 +115,26 @@ public static class RemotePath
         foreach (var ch in Compose(name))
             sb.Append(ch < 32 || "\\/:*?\"<>|".Contains(ch) ? '_' : ch);
         var s = sb.ToString().Trim().TrimEnd('.', ' ');
-        if (s.Length > MaxSegment)
+        if (s.Length > MaxSegment || Encoding.UTF8.GetByteCount(s) > MaxSegmentBytes)
         {
             var ext = Path.GetExtension(s);
-            s = ext.Length is > 0 and < 10 ? s[..(MaxSegment - ext.Length)].TrimEnd() + ext : s[..MaxSegment].TrimEnd();
+            if (ext.Length is 0 or >= 10) ext = "";
+            s = Shorten(s[..^ext.Length], MaxSegment - ext.Length, MaxSegmentBytes - Encoding.UTF8.GetByteCount(ext)).TrimEnd() + ext;
         }
         return s.Length == 0 || s is "." or ".." ? fallback : s;
+    }
+
+    /// <summary>The longest start of <paramref name="s"/> within both limits, never splitting a character (an emoji, say).</summary>
+    private static string Shorten(string s, int maxChars, int maxBytes)
+    {
+        int chars = 0, bytes = 0;
+        foreach (var r in s.EnumerateRunes())
+        {
+            if (chars + r.Utf16SequenceLength > maxChars || bytes + r.Utf8SequenceLength > maxBytes) break;
+            chars += r.Utf16SequenceLength;
+            bytes += r.Utf8SequenceLength;
+        }
+        return s[..chars];
     }
 
     /// <summary>Single-quotes a string for the Android (toybox/mksh) shell.</summary>

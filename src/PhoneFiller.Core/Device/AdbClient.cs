@@ -18,7 +18,19 @@ public sealed class AdbClient(string host = "127.0.0.1", int port = 5037) : IDev
 
     // ------------------------------------------------------------------ host services
 
-    public async Task<IReadOnlyList<DeviceInfo>> ListDevicesAsync(CancellationToken ct = default)
+    /// <summary>A connection that drops mid-request (the adb server was restarted, say) is a phone error like any other.</summary>
+    private static async Task<T> Request<T>(Func<Task<T>> request)
+    {
+        try { return await request(); }
+        catch (Exception ex) when (ex is IOException or SocketException)
+        {
+            throw new DeviceException("The connection to adb was lost: " + ex.Message, ex);
+        }
+    }
+
+    public Task<IReadOnlyList<DeviceInfo>> ListDevicesAsync(CancellationToken ct = default) => Request(() => ListDevicesCoreAsync(ct));
+
+    private async Task<IReadOnlyList<DeviceInfo>> ListDevicesCoreAsync(CancellationToken ct)
     {
         await using var s = await ConnectAsync(ct);
         await SendRequestAsync(s, "host:devices-l", ct);
@@ -72,7 +84,10 @@ public sealed class AdbClient(string host = "127.0.0.1", int port = 5037) : IDev
 
     // ------------------------------------------------------------------ shell based
 
-    public async Task<string> ShellAsync(string serial, string command, CancellationToken ct = default)
+    public Task<string> ShellAsync(string serial, string command, CancellationToken ct = default) =>
+        Request(() => ShellCoreAsync(serial, command, ct));
+
+    private async Task<string> ShellCoreAsync(string serial, string command, CancellationToken ct)
     {
         await using var s = await OpenTransportAsync(serial, ct);
         await SendRequestAsync(s, "shell:" + command, ct);
@@ -174,7 +189,10 @@ public sealed class AdbClient(string host = "127.0.0.1", int port = 5037) : IDev
 
     // ------------------------------------------------------------------ sync service
 
-    public async Task<long?> GetFileSizeAsync(string serial, string path, CancellationToken ct = default)
+    public Task<long?> GetFileSizeAsync(string serial, string path, CancellationToken ct = default) =>
+        Request(() => GetFileSizeCoreAsync(serial, path, ct));
+
+    private async Task<long?> GetFileSizeCoreAsync(string serial, string path, CancellationToken ct)
     {
         await using var s = await OpenSyncAsync(serial, ct);
         var pathBytes = Encoding.UTF8.GetBytes(RemotePath.Normalize(path));

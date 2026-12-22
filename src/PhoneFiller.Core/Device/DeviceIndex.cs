@@ -61,6 +61,8 @@ public sealed class DeviceIndex
     public bool Contains(Track t)
     {
         if (_nameSize.Contains(NameSizeKey(t.FileName, t.Size))) return true;
+        // A very long name was shortened when it was sent.
+        if (_nameSize.Count > 0 && _nameSize.Contains(NameSizeKey(RemotePath.SanitizeSegment(t.FileName), t.Size))) return true;
         if (_artistTitle.Count == 0) return false;
         var k1 = PathTags.ArtistTitleKey(t.Artist, t.Title);
         if (k1 != null && _artistTitle.Contains(k1)) return true;

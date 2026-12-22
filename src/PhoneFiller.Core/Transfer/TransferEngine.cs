@@ -137,12 +137,14 @@ public sealed class TransferEngine(IDeviceClient device, TransferJournal journal
 
             Report(null, 0, 0, force: true);
 
-            foreach (var item in items.Where(i => i.Status != ItemStatus.Done))
+            foreach (var planned in items.Where(i => i.Status != ItemStatus.Done))
             {
+                var item = planned;
                 ct.ThrowIfCancellationRequested();
                 if (pause != null) await pause.WaitAsync(ct);
 
-                if (!File.Exists(item.LocalPath))
+                var local = new FileInfo(item.LocalPath);
+                if (!local.Exists)
                 {
                     journal.SetItemStatus(item.Id, ItemStatus.Failed, "Missing on PC");
                     failed++;
@@ -150,8 +152,18 @@ public sealed class TransferEngine(IDeviceClient device, TransferJournal journal
                     continue;
                 }
 
+                // Re-tagged since the job was made? Send the file as it is now.
+                void UseCurrentSize()
+                {
+                    if (!local.Exists || local.Length == item.Size) return;
+                    bytesTotal += local.Length - item.Size;
+                    item = item with { Size = local.Length };
+                }
+                UseCurrentSize();
+
                 // Already there from an earlier, interrupted run? (A file with its final name is always whole.)
-                if (await Timed(c => device.GetFileSizeAsync(serial, item.RemotePath, c), RequestTimeout, "checking " + item.RemotePath, ct) == item.Size)
+                var onPhone = await Timed(c => device.GetFileSizeAsync(serial, item.RemotePath, c), RequestTimeout, "checking " + item.RemotePath, ct);
+                if (onPhone == item.Size || onPhone == planned.Size)
                 {
                     journal.SetItemStatus(item.Id, ItemStatus.Done);
                     done++;
@@ -197,6 +209,8 @@ public sealed class TransferEngine(IDeviceClient device, TransferJournal journal
                         }
                         Log?.Invoke($"Retry {attempt}/{MaxAttempts - 1}: {name}: {ex.Message}");
                         await Task.Delay(TimeSpan.FromSeconds(attempt), ct);
+                        local.Refresh();
+                        UseCurrentSize(); // it may have been edited during the push
                     }
                 }
             }
@@ -223,10 +237,20 @@ public sealed class TransferEngine(IDeviceClient device, TransferJournal journal
     {
         if (serial != null)
         {
-            foreach (var item in journal.GetItems(jobId).Where(i => i.Status != ItemStatus.Done))
+            // One listing instead of a size check per unsent file: a job can have thousands left, and at most a few partials.
+            try
             {
-                ct.ThrowIfCancellationRequested();
-                await TryDeleteAsync(serial, item.RemotePath + PartialSuffix);
+                var target = journal.GetJob(jobId)?.TargetRoot;
+                var ours = journal.GetItems(jobId).Where(i => i.Status != ItemStatus.Done)
+                    .Select(i => RemotePath.Compose(RemotePath.Normalize(i.RemotePath + PartialSuffix)))
+                    .ToHashSet(StringComparer.OrdinalIgnoreCase);
+                if (target != null && ours.Count > 0)
+                    foreach (var f in await Timed(c => device.ListFilesRecursiveAsync(serial, target, c), RequestTimeout, "listing " + target, ct))
+                        if (ours.Contains(RemotePath.Compose(RemotePath.Normalize(f.FullPath)))) await TryDeleteAsync(serial, f.FullPath);
+            }
+            catch (Exception ex) when (!ct.IsCancellationRequested)
+            {
+                Log?.Invoke("Couldn't look for half-copied files on the phone: " + ex.Message);
             }
         }
         journal.DeleteJob(jobId);

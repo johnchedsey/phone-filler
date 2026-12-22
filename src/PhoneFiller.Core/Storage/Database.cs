@@ -54,9 +54,11 @@ public sealed class Database
                 bitrate INTEGER NOT NULL DEFAULT 0,
                 format TEXT NOT NULL DEFAULT '',
                 date_added INTEGER NOT NULL DEFAULT 0);
-            CREATE INDEX IF NOT EXISTS ix_tracks_artist ON tracks(artist COLLATE NOCASE);
-            CREATE INDEX IF NOT EXISTS ix_tracks_album_artist ON tracks(album_artist COLLATE NOCASE);
-            CREATE INDEX IF NOT EXISTS ix_tracks_genre ON tracks(genre COLLATE NOCASE);
+            -- Made up to v0.6.1 but never used (filtering happens in memory). Not a schema version step, because older
+            -- versions still work without them.
+            DROP INDEX IF EXISTS ix_tracks_artist;
+            DROP INDEX IF EXISTS ix_tracks_album_artist;
+            DROP INDEX IF EXISTS ix_tracks_genre;
 
             CREATE TABLE IF NOT EXISTS jobs(
                 id INTEGER PRIMARY KEY,

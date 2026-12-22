@@ -46,13 +46,12 @@ public sealed class LibraryScanner(LibraryDb db)
         var onlineRoots = roots.Where(Directory.Exists).ToList();
         foreach (var root in onlineRoots)
         {
-            foreach (var path in Directory.EnumerateFiles(root, "*", Recursive))
+            foreach (var fi in ListFiles(root))
             {
                 ct.ThrowIfCancellationRequested();
-                if (!exts.Contains(Path.GetExtension(path))) continue;
-                if (!seen.Add(path)) continue;
-                var fi = new FileInfo(path);
-                if (IsChanged(stamps, fi)) toRead.Add(fi);
+                if (!exts.Contains(fi.Extension)) continue;
+                if (!seen.Add(fi.FullName)) continue;
+                if (IsChangedOnDisk(stamps, fi)) toRead.Add(fi);
                 if (seen.Count % 2000 == 0) progress?.Report(new ScanProgress("Finding files", seen.Count, 0));
             }
         }
@@ -102,7 +101,7 @@ public sealed class LibraryScanner(LibraryDb db)
         void Consider(FileInfo fi)
         {
             seen++;
-            if (!IsChanged(stamps, fi)) return;
+            if (!IsChangedOnDisk(stamps, fi)) return;
             if (IsBeingWritten(fi.FullName)) deferred.Add(fi.FullName);
             else toRead.Add(fi);
         }
@@ -121,11 +120,11 @@ public sealed class LibraryScanner(LibraryDb db)
                 var under = db.LoadStampsUnder(p);
                 foreach (var (k, v) in under) stamps[k] = v;
                 var present = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-                foreach (var f in Directory.EnumerateFiles(p, "*", Recursive))
+                foreach (var f in ListFiles(p))
                 {
-                    if (!exts.Contains(Path.GetExtension(f))) continue;
-                    present.Add(f);
-                    Consider(new FileInfo(f));
+                    if (!exts.Contains(f.Extension)) continue;
+                    present.Add(f.FullName);
+                    Consider(f);
                 }
                 removed.AddRange(under.Keys.Where(k => !present.Contains(k)));
             }
@@ -143,6 +142,23 @@ public sealed class LibraryScanner(LibraryDb db)
     }
 
     // ------------------------------------------------------------------ shared
+
+    /// <summary>
+    /// Every file below a folder, with the size and mtime that came with the folder listing. Asking for them per file
+    /// (new FileInfo(path)) costs an extra disk or network round trip for each of 50k+ files.
+    /// </summary>
+    private static IEnumerable<FileInfo> ListFiles(string folder) => new DirectoryInfo(folder).EnumerateFiles("*", Recursive);
+
+    /// <summary>
+    /// Like <see cref="IsChanged"/>, but a difference is confirmed with the file itself: a listing can lag behind (a file
+    /// just written, a hard link), and the values stored must be the real ones.
+    /// </summary>
+    private static bool IsChangedOnDisk(Dictionary<string, (long Size, long MTime)> stamps, FileInfo fi)
+    {
+        if (!IsChanged(stamps, fi)) return false;
+        fi.Refresh();
+        return fi.Exists && IsChanged(stamps, fi);
+    }
 
     private static bool IsChanged(Dictionary<string, (long Size, long MTime)> stamps, FileInfo fi) =>
         !stamps.TryGetValue(fi.FullName, out var st) || st.Size != fi.Length || st.MTime != fi.LastWriteTimeUtc.Ticks;

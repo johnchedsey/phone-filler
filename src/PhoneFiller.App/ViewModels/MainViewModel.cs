@@ -283,6 +283,12 @@ public partial class MainViewModel : ObservableObject
         await PollDevicesAsync();
     }
 
+    private async Task<IReadOnlyList<DeviceInfo>> ListDevicesAsync()
+    {
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10)); // a hung adb server must not stop polling for good
+        return await Device.ListDevicesAsync(cts.Token);
+    }
+
     [RelayCommand]
     public async Task PollDevicesAsync()
     {
@@ -291,11 +297,16 @@ public partial class MainViewModel : ObservableObject
         try
         {
             IReadOnlyList<DeviceInfo> list;
-            try { list = await Device.ListDevicesAsync(); }
-            catch (DeviceException)
+            try { list = await ListDevicesAsync(); }
+            catch (Exception ex) when (ex is DeviceException or OperationCanceledException)
             {
-                try { await Cli.EnsureServerAsync(); } catch { /* reported below */ }
-                list = [];
+                // The adb server stopped, was restarted or hangs. Start it and look again before calling the phone gone.
+                try
+                {
+                    await Cli.EnsureServerAsync();
+                    list = await ListDevicesAsync();
+                }
+                catch { list = []; /* the next poll tries again */ }
             }
 
             var selectedSerial = SelectedDevice?.Serial;

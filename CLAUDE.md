@@ -85,6 +85,7 @@ dotnet publish src/PhoneFiller.App -c Release -r win-x64 --self-contained -p:Pub
       can contain `_` and `%`.
   - `Storage/Database`: the single SQLite file (WAL, private cache). Tables `tracks`, `jobs`, `job_items`.
     `PRAGMA user_version` = `Database.SchemaVersion` (1); add schema changes as steps in `Migrate`.
+    `tracks` has no index besides its path: filtering and sorting happen in memory.
   - `AppLog`: the main app's `<DataDir>\phonefiller.log` (about 2 MB, one `.1`). Off until `AppLog.Start`.
   - `Device/`
     - `IDeviceClient`: everything that touches the phone.
@@ -119,6 +120,7 @@ dotnet publish src/PhoneFiller.App -c Release -r win-x64 --self-contained -p:Pub
     - `RemotePath`: normalizes `/sdcard` and other aliases, does case-insensitive containment checks, sanitizes names.
       - Comparisons ignore how accents are encoded (`Compose`, NFC), as Android does. Paths sent to the phone keep their
         own spelling. Use `IsSame`/`IsSameOrInside` rather than comparing strings.
+      - `SanitizeSegment` shortens names to 120 characters and 240 UTF-8 bytes (Android allows 255 bytes).
       - `VolumeOf` gives the volume to read free space from: the target may be on an SD card.
   - `Selection/SelectionEngine`: a pure function (request → plan). It filters, builds units (track or album, with album
     genre = majority genre), fills artist quotas first, then shuffles with the seed and fills up to the cap. Phone paths are
@@ -139,7 +141,8 @@ dotnet publish src/PhoneFiller.App -c Release -r win-x64 --self-contained -p:Pub
       - Detects a disconnect by re-listing devices.
       - A full phone stops the job as `Interrupted` (`PhoneFullException`), so the rest can be resumed after freeing space.
       - Retries a failed file up to 3 times; a file that fails for good has its `.partial` removed.
-      - `RequestMediaScanAsync` and `DiscardAsync`.
+      - Sends each file at its current size, so one re-tagged after the preview still goes through.
+      - `RequestMediaScanAsync` and `DiscardAsync` (finds leftover partials with one listing).
   - `Settings/AppSettings`: JSON. Phone folders are stored per **hardware id** (`ro.serialno`), so they survive switching
     between USB and WiFi. Also holds filter profiles.
     - `SettingsStore.Save` writes `.tmp` with write-through and swaps it in with `File.Replace`, keeping the previous file

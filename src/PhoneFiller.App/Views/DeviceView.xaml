@@ -277,6 +277,10 @@
                             One click moves the connected phone to WiFi, without pairing and on any Android version, so you can unplug the cable.
                             It lasts until the phone restarts. The phone must be on the same WiFi as this PC.
                         </TextBlock>
+                        <TextBlock Style="{StaticResource Hint}" FontSize="12" TextWrapping="Wrap" Margin="0,0,0,8">
+                            Until then the phone accepts debugging connections on port 5555, without encryption (only from PCs you
+                            allowed on it). Use this on your own WiFi only. On Android 11 or later, pairing with the QR code is safer.
+                        </TextBlock>
                         <Button Content="Switch this phone to WiFi" Command="{Binding SwitchToWifiCommand}" HorizontalAlignment="Left"
                                 IsEnabled="{Binding CanSwitchToWifi}"/>
                     </StackPanel>

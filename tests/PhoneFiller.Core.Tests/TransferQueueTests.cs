@@ -28,11 +28,13 @@ public sealed class TransferQueueTests : IDisposable
 
     private static SelectionPlan Plan(List<Track> lib, IReadOnlyList<Track> picked, long cap = 5000, long space = long.MaxValue, int seed = 1,
         int? artistSeed = 9, ArtistQuota[]? quotas = null, GenreFilter? genres = null, SelectionMode mode = SelectionMode.Tracks,
-        DeviceIndex? prot = null, DeviceIndex? existing = null) =>
+        DeviceIndex? prot = null, DeviceIndex? existing = null,
+        DrawParts draw = DrawParts.All, IReadOnlyList<PlannedItem>? keep = null) =>
         SelectionEngine.Plan(new SelectionRequest
         {
             Tracks = lib, Picked = picked, TargetRoot = Target, CapBytes = cap, SpaceBytes = space, Seed = seed, ArtistSeed = artistSeed,
             Quotas = quotas ?? [], Genres = genres ?? new GenreFilter(), Mode = mode, Protected = prot ?? DeviceIndex.Empty, ExistingTarget = existing,
+            Draw = draw, Keep = keep ?? [],
         });
 
     private static List<string> Paths(SelectionPlan p, TrackSource s) => p.Items.Where(i => i.Source == s).Select(i => i.Track.Path).ToList();
@@ -128,6 +130,46 @@ public sealed class TransferQueueTests : IDisposable
         var plan = Plan(lib, [lib[4]], cap: 1_000_000, mode: SelectionMode.Albums);
         Assert.Equal(lib.Count, plan.Items.Count);
         Assert.Single(plan.Items, i => i.Track.Path == lib[4].Path);
+    }
+
+    [Fact]
+    public void Drawing_artists_adds_no_random_tracks_and_keeps_those_there()
+    {
+        var lib = Library();
+        ArtistQuota[] one = [new("Artist 5", 4)], two = [new("Artist 5", 4), new("Artist 6", 3)];
+        var first = Plan(lib, [lib[0]], quotas: one, draw: DrawParts.Artists);
+        Assert.Equal(5, first.Items.Count);
+        Assert.Empty(Paths(first, TrackSource.Random));
+
+        var full = Plan(lib, [lib[0]], cap: 3000, quotas: one);
+        Assert.Equal(Paths(first, TrackSource.Artist), Paths(full, TrackSource.Artist)); // same tracks once random ones follow
+        var more = Plan(lib, [lib[0]], cap: 5000, quotas: two, draw: DrawParts.Artists, keep: full.Items);
+        Assert.Equal(Paths(full, TrackSource.Artist), Paths(more, TrackSource.Artist).Take(4)); // the first artist is unaffected
+        Assert.Equal(7, Paths(more, TrackSource.Artist).Count);
+        Assert.Equal(Paths(full, TrackSource.Random).Except(Paths(more, TrackSource.Artist)), Paths(more, TrackSource.Random));
+    }
+
+    [Fact]
+    public void Removing_an_artist_or_changing_picks_leaves_everything_else()
+    {
+        var lib = Library();
+        var plan = Plan(lib, [lib[0], lib[1]], quotas: [new ArtistQuota("Artist 5", 4), new ArtistQuota("Artist 6", 3)]);
+        List<string> Others(SelectionPlan p, string without) => p.Items.Where(i => i.ForArtist != without).Select(i => i.Track.Path).ToList();
+
+        var removed = Plan(lib, [lib[0], lib[1]], keep: plan.Items.Where(i => i.ForArtist != "Artist 5").ToList(), draw: DrawParts.None);
+        Assert.Equal(plan.Items.Count - 4, removed.Items.Count);
+        Assert.Equal(Others(plan, "Artist 5"), removed.Items.Select(i => i.Track.Path));
+
+        var unpicked = Plan(lib, [lib[1]], keep: plan.Items, draw: DrawParts.None);
+        Assert.Equal(plan.Items.Skip(1).Select(i => i.Track.Path), unpicked.Items.Select(i => i.Track.Path));
+
+        // A new pick in a full queue pushes out one random track, with a warning.
+        var extra = lib.First(t => plan.Items.All(i => i.Track.Path != t.Path));
+        var added = Plan(lib, [lib[0], lib[1], extra], keep: plan.Items, draw: DrawParts.None);
+        Assert.Equal(5000, added.TotalBytes);
+        Assert.Equal(Paths(plan, TrackSource.Artist), Paths(added, TrackSource.Artist));
+        Assert.Equal(Paths(plan, TrackSource.Random).SkipLast(1), Paths(added, TrackSource.Random));
+        Assert.Contains(added.Warnings, w => w.Contains("size limit"));
     }
 
     [Fact]

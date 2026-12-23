@@ -9,6 +9,17 @@ public enum TargetMode { Add, Replace }
 /// <summary>Why a track is in a plan. Plans are ordered this way too: picked, then artist, then random.</summary>
 public enum TrackSource { Picked, Artist, Random }
 
+/// <summary>Which parts of a plan are drawn anew. The others are taken over from <see cref="SelectionRequest.Keep"/>.</summary>
+public enum DrawParts
+{
+    /// <summary>Artist and random tracks.</summary>
+    All,
+    /// <summary>Artist tracks; random ones are only kept, never added.</summary>
+    Artists,
+    /// <summary>Nothing: for editing a plan (a pick added or removed, an artist removed).</summary>
+    None,
+}
+
 public sealed record ArtistQuota(string Artist, int Count);
 
 public sealed class SelectionRequest
@@ -26,6 +37,9 @@ public sealed class SelectionRequest
     public int Seed { get; init; }
     /// <summary>Seed for the artist quotas, so the random part can be rerolled without changing them. Null = use <see cref="Seed"/>.</summary>
     public int? ArtistSeed { get; init; }
+    public DrawParts Draw { get; init; } = DrawParts.All;
+    /// <summary>The items of the plan being changed, for the parts that <see cref="Draw"/> doesn't draw.</summary>
+    public IReadOnlyList<PlannedItem> Keep { get; init; } = [];
     public SelectionMode Mode { get; init; } = SelectionMode.Tracks;
     public GenreFilter Genres { get; init; } = new();
     public IReadOnlyList<ArtistQuota> Quotas { get; init; } = [];
@@ -35,12 +49,13 @@ public sealed class SelectionRequest
     public DeviceIndex? ExistingTarget { get; init; }
 }
 
-public sealed record PlannedItem(Track Track, string RemotePath, TrackSource Source = TrackSource.Picked);
+/// <param name="ForArtist">For artist tracks: the quota it was drawn for.</param>
+public sealed record PlannedItem(Track Track, string RemotePath, TrackSource Source = TrackSource.Picked, string? ForArtist = null);
 
 /// <summary>A hand-picked track that a plan leaves out. <paramref name="OnPhone"/>: it is already there.</summary>
 public sealed record SkippedPick(Track Track, string Reason, bool OnPhone);
 
-public sealed class SelectionPlan
+public sealed record SelectionPlan
 {
     public required IReadOnlyList<PlannedItem> Items { get; init; }
     public IReadOnlyList<SkippedPick> SkippedPicks { get; init; } = [];
@@ -73,12 +88,11 @@ public static class SelectionEngine
     public static SelectionPlan Plan(SelectionRequest r)
     {
         var rng = new Random(r.Seed);
-        var artistRng = r.ArtistSeed is { } artistSeed ? new Random(artistSeed) : rng;
         var warnings = new List<string>();
         var space = Math.Max(0, r.SpaceBytes);
         var cap = Math.Min(Math.Max(0, r.CapBytes), space);
 
-        var chosen = new List<(Track Track, TrackSource Source)>();
+        var chosen = new List<(Track Track, TrackSource Source, string? ForArtist)>();
         long total = 0;
 
         // 0. Hand-picked tracks come first. Only what is already on the phone, or can't fit on it, is left out.
@@ -92,7 +106,7 @@ public static class SelectionEngine
             else if (t.Size > space - total) skippedPicks.Add(new SkippedPick(t, "doesn't fit in the phone's free space", OnPhone: false));
             else
             {
-                chosen.Add((t, TrackSource.Picked));
+                chosen.Add((t, TrackSource.Picked, null));
                 total += t.Size;
             }
         }
@@ -132,25 +146,41 @@ public static class SelectionEngine
         }
         var eligibleTracks = units.Sum(u => u.Tracks.Count);
 
-        bool TryTake(Unit u, TrackSource source)
+        bool TryTake(Unit u, TrackSource source, string? forArtist = null)
         {
             if (u.Taken || total + u.Size > cap) return false;
             u.Taken = true;
             total += u.Size;
-            chosen.AddRange(u.Tracks.Select(t => (t, source)));
+            chosen.AddRange(u.Tracks.Select(t => (t, source, forArtist)));
             return true;
         }
 
+        // Takes over a part of the plan being changed, as far as it is still available and fits.
+        int dropped = 0;
+        void KeepPart(TrackSource source)
+        {
+            var available = candidates.ToDictionary(t => t.Path, StringComparer.OrdinalIgnoreCase);
+            foreach (var c in chosen) available.Remove(c.Track.Path);
+            var kept = r.Keep.Where(i => i.Source == source && available.ContainsKey(i.Track.Path)).ToList();
+            var groups = r.Mode == SelectionMode.Albums
+                ? kept.GroupBy(i => (object)(i.Track.AlbumKey, i.ForArtist)) // whole albums stay whole
+                : kept.GroupBy(i => (object)i);
+            foreach (var g in groups)
+                if (!TryTake(new Unit(g.Select(i => available[i.Track.Path]).ToList()), source, g.First().ForArtist)) dropped += g.Count();
+        }
+
         // 3. Artist quotas. Picked tracks by the artist count towards the number.
-        foreach (var q in r.Quotas.Where(q => !filledByPicks && q.Count > 0 && !string.IsNullOrWhiteSpace(q.Artist)))
+        if (r.Draw == DrawParts.None) KeepPart(TrackSource.Artist);
+        foreach (var q in r.Quotas.Where(q => r.Draw != DrawParts.None && !filledByPicks && q.Count > 0 && !string.IsNullOrWhiteSpace(q.Artist)))
         {
             var pool = units.Where(u => !u.Taken && u.MatchesArtist(q.Artist)).ToArray();
-            artistRng.Shuffle(pool);
+            // Each artist has a draw of its own, so adding or removing one doesn't change the tracks of the others.
+            (r.ArtistSeed is { } artistSeed ? new Random(SeedFor(artistSeed, q.Artist)) : rng).Shuffle(pool);
             int got = chosen.Count(c => c.Source == TrackSource.Picked && c.Track.MatchesArtist(q.Artist));
             foreach (var u in pool)
             {
                 if (got >= q.Count) break;
-                if (TryTake(u, TrackSource.Artist)) got += u.Tracks.Count(t => t.MatchesArtist(q.Artist));
+                if (TryTake(u, TrackSource.Artist, q.Artist)) got += u.Tracks.Count(t => t.MatchesArtist(q.Artist));
             }
             if (got < q.Count)
                 warnings.Add(pool.Length == 0 && got == 0
@@ -159,7 +189,9 @@ public static class SelectionEngine
         }
 
         // 4. Random fill up to the cap.
-        var rest = units.Where(u => !u.Taken).ToArray();
+        if (r.Draw != DrawParts.All) KeepPart(TrackSource.Random);
+        if (dropped > 0) warnings.Add($"{dropped:N0} artist or random track(s) were taken out of the queue to stay within the size limit.");
+        var rest = r.Draw == DrawParts.All ? units.Where(u => !u.Taken).ToArray() : [];
         rng.Shuffle(rest);
         int skipStreak = 0;
         long nearlyFull = cap / 100;
@@ -172,9 +204,9 @@ public static class SelectionEngine
 
         // 5. Remote paths: <target>/<AlbumArtist>/<Album>/<file>, never colliding with each other or existing files.
         var used = new HashSet<string>(r.ExistingTarget?.Paths ?? [], StringComparer.OrdinalIgnoreCase);
-        var items = chosen.Select(c => new PlannedItem(c.Track, BuildRemotePath(r.TargetRoot, c.Track, used, r.Protected.Roots), c.Source)).ToList();
+        var items = chosen.Select(c => new PlannedItem(c.Track, BuildRemotePath(r.TargetRoot, c.Track, used, r.Protected.Roots), c.Source, c.ForArtist)).ToList();
 
-        if (items.Count == 0) warnings.Add(eligibleTracks == 0 ? "No tracks match the current filters." : "Nothing fits under the size cap.");
+        if (items.Count == 0 && r.Draw == DrawParts.All) warnings.Add(eligibleTracks == 0 ? "No tracks match the current filters." : "Nothing fits under the size cap.");
 
         return new SelectionPlan
         {
@@ -187,6 +219,17 @@ public static class SelectionEngine
             SkippedAsDuplicates = dupes,
             Warnings = warnings,
         };
+    }
+
+    /// <summary>The same on every run, unlike string.GetHashCode.</summary>
+    private static int SeedFor(int seed, string artist)
+    {
+        unchecked
+        {
+            uint h = 2166136261 ^ (uint)seed;
+            foreach (var c in artist.Trim().ToLowerInvariant()) h = (h ^ c) * 16777619;
+            return (int)h;
+        }
     }
 
     private static string MajorityGenre(List<Track> tracks) =>

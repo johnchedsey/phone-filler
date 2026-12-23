@@ -185,6 +185,13 @@ dotnet publish src/PhoneFiller.App -c Release -r win-x64 --self-contained -p:Pub
   - `TransferViewModel.QueueRows` is what the queue grid shows: always the picks, plus the preview's artist and random
     tracks. During a run it keeps showing the queue being sent. A change made while a preview is being built
     (`_inputsVersion`) discards that preview.
+  - The Transfer page is disabled until Add or Replace is chosen (`TargetModeChosen`, `CanEditQueue`), so it locks again
+    after each successful run. Pause/Stop must stay enabled: a resumed job runs without a choice.
+  - Edits to the queue never empty it. Adding or removing a pick, or removing an artist, changes the plan in place
+    (`EditPlan`, `DrawParts.None`: nothing new is drawn). "Add artist tracks to queue" uses `DrawParts.Artists` (keeps the
+    random tracks, adds none). Other artist-list changes only show a reminder. Each artist's draw is seeded separately
+    (`SelectionEngine.SeedFor`), so the other artists keep their tracks. Phone, folder, mode, size and genre changes
+    still invalidate the plan.
   - `LibraryViewModel.Refresh` filters and sorts on the thread pool; only the newest result is shown.
 - **Tray and lifetime** (`App.xaml.cs`, `Tray/TrayIcon.cs`, `SingleInstance.cs`, `StartupRegistration.cs`):
   - `ShutdownMode=OnExplicitShutdown`. Closing the main window hides it to the tray (a one-time balloon, `TrayHintShown`).

@@ -120,12 +120,13 @@ or WiFi.
    without a phone connected, and the queue is remembered when you close the app. (The genre list on this page only
    changes what you see.)
 2. On the **Transfer** page:
-   - Choose Replace or Add for the target folder.
+   - Choose Replace or Add for the target folder. The rest of the page unlocks once you do.
    - Set **Max data**, and choose whether to fill up with **Single tracks** or **Whole albums**.
    - Under **Include tracks from these artists**, type a name to find an artist in your library, or click **🎲 Random
-     artist**. Then set how many tracks you want from each.
+     artist**. Then set how many tracks you want from each. **Add artist tracks to queue** puts them in the queue without
+     any random tracks. The ✕ takes out just that artist.
    - Click genres to cycle them between include only (✓), exclude (✕) and no filter.
-   - Click **Preview** to fill the queue, then **Start transfer**.
+   - Click **Preview** to fill the rest of the queue with random tracks, then **Start transfer**.
 
 The queue is sent in this order: your **picked** tracks, then the **artist** tracks, then **random** tracks up to Max data.
 

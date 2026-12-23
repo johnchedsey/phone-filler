@@ -43,15 +43,17 @@ public partial class TransferViewModel : ObservableObject
         _queue.Changed += () =>
         {
             QueueStatus = "";
-            InvalidatePlan("The queue changed — click Preview to fill it up again.");
-            RebuildQueue();
+            _inputsVersion++;
+            if (Plan is { } plan) EditPlan(plan.Items); // the artist and random tracks stay as they are
+            else RebuildQueue();
         };
+        // Changing the artist list leaves the queue alone (only removing an artist takes its tracks out); see UpdateWarnings.
         foreach (var q in main.Quotas) q.PropertyChanged += OnQuotaEdited;
         main.Quotas.CollectionChanged += (_, e) =>
         {
             foreach (var q in e.OldItems?.OfType<QuotaItem>() ?? []) q.PropertyChanged -= OnQuotaEdited;
             foreach (var q in e.NewItems?.OfType<QuotaItem>() ?? []) q.PropertyChanged += OnQuotaEdited;
-            InvalidatePlan();
+            UpdateWarnings();
         };
         // A preview belongs to one phone and its folders: any change to them makes it stale.
         main.PropertyChanged += (_, e) =>
@@ -95,7 +97,7 @@ public partial class TransferViewModel : ObservableObject
     [ObservableProperty] private int _artistSeed;
 
     [ObservableProperty] private SelectionPlan? _plan;
-    [ObservableProperty] private string _planSummary = "Click Preview to fill the queue with artist and random tracks.";
+    [ObservableProperty] private string _planSummary = ChooseFirst;
     [ObservableProperty] private string _planWarnings = "";
     [ObservableProperty] private bool _isPlanning;
 
@@ -128,8 +130,26 @@ public partial class TransferViewModel : ObservableObject
         InvalidatePlan();
     }
 
-    partial void OnReplaceModeChanged(bool value) => InvalidatePlan();
-    partial void OnAddModeChanged(bool value) => InvalidatePlan();
+    private const string ChooseFirst = "First choose Add or Replace on the left.";
+
+    /// <summary>
+    /// Add or Replace is chosen for this run. Until then the rest of the page is disabled: the choice decides which
+    /// tracks count as already on the phone.
+    /// </summary>
+    public bool TargetModeChosen => AddMode || ReplaceMode;
+    /// <summary>For the controls that change or start the queue. Pause and Stop don't use it: a resumed job runs without a choice.</summary>
+    public bool CanEditQueue => TargetModeChosen && !IsRunning;
+
+    partial void OnReplaceModeChanged(bool value) => OnTargetModeChanged();
+    partial void OnAddModeChanged(bool value) => OnTargetModeChanged();
+
+    private void OnTargetModeChanged()
+    {
+        InvalidatePlan();
+        PlanSummary = TargetModeChosen ? "Click Preview to fill the queue with artist and random tracks, or add only artist tracks on the left." : ChooseFirst;
+        OnPropertyChanged(nameof(TargetModeChosen));
+        OnPropertyChanged(nameof(CanEditQueue));
+    }
 
     private void InvalidatePlan() => InvalidatePlan("Settings changed — click Preview again.");
 
@@ -193,7 +213,7 @@ public partial class TransferViewModel : ObservableObject
     private void OnQuotaEdited(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
     {
         _main.SaveQuotas();
-        InvalidatePlan();
+        UpdateWarnings();
     }
 
     [RelayCommand]
@@ -202,6 +222,14 @@ public partial class TransferViewModel : ObservableObject
         if (q == null) return;
         _main.Quotas.Remove(q);
         _main.SaveQuotas();
+        ArtistStatus = "";
+        _inputsVersion++;
+        if (Plan is { } plan)
+        {
+            bool Is(string? artist) => string.Equals(artist?.Trim(), q.Artist.Trim(), StringComparison.OrdinalIgnoreCase);
+            _drawnQuotas = _drawnQuotas.Where(d => !Is(d.Artist)).ToList();
+            EditPlan(plan.Items.Where(i => i.Source != TrackSource.Artist || !Is(i.ForArtist)).ToList());
+        }
     }
 
     // ------------------------------------------------------------------ queue
@@ -296,12 +324,71 @@ public partial class TransferViewModel : ObservableObject
 
     // ------------------------------------------------------------------ preview
 
-    /// <summary>Other artist tracks; the picks and the random seed stay.</summary>
+    /// <summary>What the current plan was made from, so it can be edited without reading the phone again.</summary>
+    private SelectionRequest? _planRequest;
+    private List<string> _planNotes = [];
+    /// <summary>The artist list that the queue's artist tracks were drawn for.</summary>
+    private IReadOnlyList<ArtistQuota> _drawnQuotas = [];
+
+    /// <summary>Puts the listed artists' tracks in the queue. Random tracks already there stay; none are added.</summary>
+    [RelayCommand]
+    private Task QueueArtistsAsync()
+    {
+        if (_main.Settings.Current.Quotas.Count > 0) return BuildPlanAsync(DrawParts.Artists);
+        ArtistStatus = "Add an artist to the list first.";
+        return Task.CompletedTask;
+    }
+
+    /// <summary>Other tracks by the same artists; the picked and random tracks stay.</summary>
     [RelayCommand]
     private Task RerollArtistsAsync()
     {
         ArtistSeed = Random.Shared.Next(1, 1_000_000);
-        return PreviewAsync();
+        return QueueArtistsAsync();
+    }
+
+    /// <summary>
+    /// Changes the current plan in place: the picks as they are now plus the given artist and random tracks, with
+    /// nothing new drawn. It stays startable, because everything it was checked against is unchanged.
+    /// </summary>
+    private void EditPlan(IReadOnlyList<PlannedItem> keep)
+    {
+        if (Plan is not { } old || _planRequest is not { } request) return;
+        var plan = SelectionEngine.Plan(new SelectionRequest
+        {
+            Tracks = keep.Where(i => i.Source != TrackSource.Picked).Select(i => i.Track).ToList(),
+            Picked = PickedTracks(), Keep = keep, Draw = DrawParts.None,
+            TargetRoot = request.TargetRoot, CapBytes = request.CapBytes, SpaceBytes = request.SpaceBytes, Mode = request.Mode,
+            Seed = request.Seed, ArtistSeed = request.ArtistSeed, Protected = request.Protected, ExistingTarget = request.ExistingTarget,
+        });
+        if (plan.Items.Count == 0 && plan.SkippedPicks.Count == 0)
+        {
+            InvalidatePlan("The queue is empty.");
+            return;
+        }
+        ShowPlan(plan with { EligibleTracks = old.EligibleTracks, SkippedAsDuplicates = old.SkippedAsDuplicates });
+    }
+
+    private void ShowPlan(SelectionPlan plan)
+    {
+        Plan = plan;
+        var albums = plan.Items.Select(i => i.Track.AlbumKey).Distinct().Count();
+        int Count(TrackSource s) => plan.Items.Count(i => i.Source == s);
+        PlanSummary = $"{plan.Items.Count:N0} tracks ({Count(TrackSource.Picked):N0} picked, {Count(TrackSource.Artist):N0} artist, {Count(TrackSource.Random):N0} random) from {albums:N0} albums   ·   {Fmt.Bytes(plan.TotalBytes)} of {Fmt.Bytes(plan.CapBytes)} cap   ·   " +
+                      $"{plan.EligibleTracks:N0} eligible, {plan.SkippedAsDuplicates:N0} already on phone   ·   seed {plan.Seed}" +
+                      (Count(TrackSource.Artist) > 0 ? $", artist seed {_planRequest?.ArtistSeed}" : "") +
+                      (Count(TrackSource.Random) == 0 && plan.TotalBytes < plan.CapBytes ? "\nClick Preview to fill the rest with random tracks, or Start transfer to send just these." : "");
+        UpdateWarnings();
+    }
+
+    /// <summary>The plan's warnings, plus a reminder when the artist list no longer matches the queue.</summary>
+    private void UpdateWarnings()
+    {
+        if (Plan is not { } plan) return;
+        IEnumerable<string> lines = _planNotes.Concat(plan.Warnings);
+        if (!_main.Quotas.Where(q => !string.IsNullOrWhiteSpace(q.Artist)).Select(q => new ArtistQuota(q.Artist.Trim(), q.Count)).SequenceEqual(_drawnQuotas))
+            lines = lines.Append("The artist list changed — click \"Add artist tracks to queue\" to update the queue.");
+        PlanWarnings = string.Join("\n", lines);
     }
 
     /// <summary>Other random tracks; the picked and artist tracks stay.</summary>
@@ -313,7 +400,10 @@ public partial class TransferViewModel : ObservableObject
     }
 
     [RelayCommand]
-    private async Task PreviewAsync()
+    private Task PreviewAsync() => BuildPlanAsync(DrawParts.All);
+
+    /// <summary>Reads the phone and makes a new plan.</summary>
+    private async Task BuildPlanAsync(DrawParts draw)
     {
         if (IsPlanning || IsRunning) return;
         if (_main.Tracks.Count == 0) { MessageBox.Show("The library is empty. Add folders in Settings and rescan.", "Phone Filler"); return; }
@@ -380,7 +470,9 @@ public partial class TransferViewModel : ObservableObject
                 Seed = Seed,
                 Mode = AlbumMode ? SelectionMode.Albums : SelectionMode.Tracks,
                 Genres = Genres.Filter,
-                Quotas = _main.Settings.Current.Quotas,
+                Quotas = _main.Settings.Current.Quotas.ToList(),
+                Draw = draw,
+                Keep = Plan?.Items ?? [],
                 Protected = prot,
                 // Add mode: skip what's in the target and never overwrite its files. Replace mode: it gets cleared.
                 ExistingTarget = mode == TargetMode.Add ? target : null,
@@ -388,19 +480,14 @@ public partial class TransferViewModel : ObservableObject
             var plan = await Task.Run(() => SelectionEngine.Plan(request));
             if (inputs != _inputsVersion)
             {
-                Plan = null;
-                _planStamp = null;
-                PlanSummary = "Something changed while the preview was being made — click Preview again.";
+                PlanSummary = "Something changed while the queue was being filled — try again.";
                 return;
             }
-            Plan = plan;
+            _planRequest = request;
+            _planNotes = notes;
+            _drawnQuotas = request.Quotas;
             _planStamp = new PlanStamp(hardwareId, targetRoot, protectedFolders, mode, phoneIndexed);
-            var albums = plan.Items.Select(i => i.Track.AlbumKey).Distinct().Count();
-            int Count(TrackSource s) => plan.Items.Count(i => i.Source == s);
-            PlanSummary = $"{plan.Items.Count:N0} tracks ({Count(TrackSource.Picked):N0} picked, {Count(TrackSource.Artist):N0} artist, {Count(TrackSource.Random):N0} random) from {albums:N0} albums   ·   {Fmt.Bytes(plan.TotalBytes)} of {Fmt.Bytes(plan.CapBytes)} cap   ·   " +
-                          $"{plan.EligibleTracks:N0} eligible, {plan.SkippedAsDuplicates:N0} already on phone   ·   seed {plan.Seed}" +
-                          (Count(TrackSource.Artist) > 0 ? $", artist seed {request.ArtistSeed}" : "");
-            PlanWarnings = string.Join("\n", notes.Concat(plan.Warnings));
+            ShowPlan(plan);
         }
         catch (Exception ex)
         {
@@ -418,7 +505,7 @@ public partial class TransferViewModel : ObservableObject
     private async Task StartAsync()
     {
         if (IsRunning) return;
-        if (Plan is not { Items.Count: > 0 } plan || _planStamp is not { } stamp) { MessageBox.Show("Preview a selection first.", "Phone Filler"); return; }
+        if (Plan is not { Items.Count: > 0 } plan || _planStamp is not { } stamp) { MessageBox.Show("Fill the queue first: click Preview, or \"Add artist tracks to queue\".", "Phone Filler"); return; }
         if (!_main.DeviceReady || _main.HardwareId == null) { MessageBox.Show("Connect the phone first.", "Phone Filler"); return; }
         if (AppSettings.ValidateFolders(_main.TargetFolder, _main.ProtectedFolders) is { } err) { MessageBox.Show(err, "Phone Filler"); return; }
         var now = new PlanStamp(_main.HardwareId, _main.TargetFolder, _main.ProtectedFolders,
@@ -577,7 +664,12 @@ public partial class TransferViewModel : ObservableObject
         };
     }
 
-    partial void OnIsRunningChanged(bool value) => OnPropertyChanged(nameof(SendBlockedReason));
+    partial void OnIsRunningChanged(bool value)
+    {
+        OnPropertyChanged(nameof(SendBlockedReason));
+        OnPropertyChanged(nameof(CanEditQueue));
+    }
+
     partial void OnIsPreparingSendChanged(bool value) => OnPropertyChanged(nameof(SendBlockedReason));
 
     // ------------------------------------------------------------------ run a journaled job

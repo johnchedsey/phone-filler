@@ -261,6 +261,9 @@ dotnet publish src/PhoneFiller.App -c Release -r win-x64 --self-contained -p:Pub
     column needs a unique one. At least one column always stays visible.
   - **Column virtualization is off and columns have fixed widths.** With a star column, or with column virtualization on,
     the grid rendered squashed or blank.
+- Never scroll or lay out a list inside its collection's `CollectionChanged`; post it at `Background` priority
+  (`TransferView.ScrollLogToEnd`). In v0.9.1 this crashed the app at the start of a Replace, when several log lines came at
+  once. `App.OnUnhandled` shows one error box at a time for the same reason (nested boxes overflowed the stack).
 - WPF projects lack `System.IO` in implicit usings; see `src/PhoneFiller.App/GlobalUsings.cs`.
 - Phone paths always use `/`. Sanitize every segment with `RemotePath.SanitizeSegment`, because Android shared storage
   rejects `: * ? " < > | \`.

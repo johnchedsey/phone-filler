@@ -192,10 +192,34 @@ public partial class App : Application
     }
 
     // Keep the app alive on unexpected UI errors; the transfer journal makes any interrupted run resumable.
+    private static bool _errorShown;
+    private static int _errorsWhileShown;
+
+    /// <summary>
+    /// Logs the error and shows one message. A message box keeps the UI running, so an error that comes back on every
+    /// redraw would open box upon box until the stack overflows (and a running transfer dies with the app). Hence:
+    /// never more than one box, opened after the failing work has unwound; repeats are only logged, up to a limit.
+    /// </summary>
     private static void OnUnhandled(object sender, DispatcherUnhandledExceptionEventArgs e)
     {
-        AppLog.Error("Unhandled UI exception", e.Exception);
-        MessageBox.Show(e.Exception.Message, "Phone Filler — unexpected error", MessageBoxButton.OK, MessageBoxImage.Error);
         e.Handled = true;
+        if (_errorShown)
+        {
+            if (++_errorsWhileShown <= 5) AppLog.Error("Unhandled UI exception (another error is being shown)", e.Exception);
+            return;
+        }
+        _errorShown = true;
+        _errorsWhileShown = 0;
+        AppLog.Error("Unhandled UI exception", e.Exception);
+        var message = e.Exception.Message;
+        Current.Dispatcher.BeginInvoke(() =>
+        {
+            try { MessageBox.Show(message, "Phone Filler — unexpected error", MessageBoxButton.OK, MessageBoxImage.Error); }
+            finally
+            {
+                if (_errorsWhileShown > 5) AppLog.Write($"The error came back {_errorsWhileShown:N0} times while its message was open.");
+                _errorShown = false;
+            }
+        });
     }
 }

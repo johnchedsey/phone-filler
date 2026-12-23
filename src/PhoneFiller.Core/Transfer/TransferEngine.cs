@@ -7,7 +7,7 @@ public sealed record TransferProgress(
     int FilesDone, int FilesTotal, int FilesFailed,
     long BytesDone, long BytesTotal,
     string? CurrentFile, long CurrentBytes, long CurrentSize,
-    double BytesPerSecond, TimeSpan? Eta);
+    double BytesPerSecond, TimeSpan? Eta, string? Connection = null);
 
 /// <param name="Refused">True when the job was not started at all (another transfer holds the phone, or the job is for a
 /// different phone). The journal is left as it was.</param>
@@ -43,6 +43,14 @@ public sealed class TransferEngine(IDeviceClient device, TransferJournal journal
     public TimeSpan RequestTimeout { get; init; } = TimeSpan.FromSeconds(60);
     /// <summary>Limit for one delete while clearing the target (a large folder takes a while).</summary>
     public TimeSpan DeleteTimeout { get; init; } = TimeSpan.FromMinutes(10);
+
+    /// <summary>A job with less than this left to send isn't worth a speed test.</summary>
+    public long SpeedTestFromBytes { get; init; } = 20L << 20;
+    /// <summary>How often to look for another connection to the phone (see <see cref="ConnectionPicker"/>).</summary>
+    public TimeSpan ConnectionLookInterval { get; init; } = TimeSpan.FromSeconds(10);
+
+    /// <summary>The connection in use, or last used: it can differ from the one the job was started on.</summary>
+    public string? Serial { get; private set; }
 
     public event Action<string>? Log;
 
@@ -102,6 +110,8 @@ public sealed class TransferEngine(IDeviceClient device, TransferJournal journal
         catch (OperationCanceledException) when (ct.IsCancellationRequested) { return Refuse("Cancelled."); }
         catch (Exception ex) { return Refuse("Could not identify the phone: " + ex.Message); }
 
+        Serial = serial;
+        var connection = new ConnectionPicker(device, job.DeviceId, serial, m => Log?.Invoke(m)) { LookInterval = ConnectionLookInterval };
         journal.SetJobStatus(jobId, JobStatus.Running);
         int done = 0, failed = 0;
         try
@@ -132,7 +142,16 @@ public sealed class TransferEngine(IDeviceClient device, TransferJournal journal
                 var bps = now.TotalSeconds > 0.5 ? sent / now.TotalSeconds : 0;
                 var remaining = bytesTotal - bytesDone - cur;
                 TimeSpan? eta = bps > 0 ? TimeSpan.FromSeconds(remaining / bps) : null;
-                progress.Report(new TransferProgress(done, items.Count, failed, bytesDone + cur, bytesTotal, file, cur, size, bps, eta));
+                progress.Report(new TransferProgress(done, items.Count, failed, bytesDone + cur, bytesTotal, file, cur, size, bps, eta, connection.Name));
+            }
+
+            // The speed and time left start afresh: the old connection's average says nothing about the new one.
+            void UseConnection()
+            {
+                Serial = serial = connection.Serial;
+                sessionBytes = 0;
+                lastReport = TimeSpan.Zero;
+                sw.Restart();
             }
 
             Report(null, 0, 0, force: true);
@@ -142,6 +161,7 @@ public sealed class TransferEngine(IDeviceClient device, TransferJournal journal
                 var item = planned;
                 ct.ThrowIfCancellationRequested();
                 if (pause != null) await pause.WaitAsync(ct);
+                if (bytesTotal - bytesDone >= SpeedTestFromBytes && await connection.SwitchToFasterAsync(ct)) UseConnection();
 
                 var local = new FileInfo(item.LocalPath);
                 if (!local.Exists)
@@ -162,7 +182,17 @@ public sealed class TransferEngine(IDeviceClient device, TransferJournal journal
                 UseCurrentSize();
 
                 // Already there from an earlier, interrupted run? (A file with its final name is always whole.)
-                var onPhone = await Timed(c => device.GetFileSizeAsync(serial, item.RemotePath, c), RequestTimeout, "checking " + item.RemotePath, ct);
+                long? onPhone;
+                try { onPhone = await SizeOnPhoneAsync(); }
+                catch (Exception) when (!ct.IsCancellationRequested)
+                {
+                    if (await IsConnectedAsync(serial) || !await connection.FailOverAsync(ct)) throw;
+                    UseConnection();
+                    onPhone = await SizeOnPhoneAsync();
+                }
+                Task<long?> SizeOnPhoneAsync() =>
+                    Timed(c => device.GetFileSizeAsync(serial, item.RemotePath, c), RequestTimeout, "checking " + item.RemotePath, ct);
+
                 if (onPhone == item.Size || onPhone == planned.Size)
                 {
                     journal.SetItemStatus(item.Id, ItemStatus.Done);
@@ -192,7 +222,13 @@ public sealed class TransferEngine(IDeviceClient device, TransferJournal journal
                     catch (Exception ex)
                     {
                         if (!await IsConnectedAsync(serial))
-                            throw new DeviceDisconnectedException($"Phone disconnected during {name}", ex);
+                        {
+                            if (attempt >= MaxAttempts || !await connection.FailOverAsync(ct))
+                                throw new DeviceDisconnectedException($"Phone disconnected during {name}", ex);
+                            UseConnection();
+                            await Task.Delay(TimeSpan.FromSeconds(1), ct); // let the phone drop the half-finished push first
+                            continue;
+                        }
                         if (ex is not (ProtectedPathException or DestinationExistsException) && await IsPhoneFullAsync(serial, item, ex))
                         {
                             // Every later file would fail too. Stop here: this file and the rest stay pending for a resume.

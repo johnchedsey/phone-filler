@@ -23,15 +23,35 @@ public sealed class FakeDeviceClient : IDeviceClient
     /// <summary>When set, every push fails with this message (after creating the file).</summary>
     public string? PushError { get; set; }
 
-    private void EnsureConnected()
+    /// <summary>More connections, by serial: the hardware id behind each. <see cref="Serial"/> itself is always listed.</summary>
+    public Dictionary<string, string> Extra { get; } = [];
+    /// <summary>Speed-test results by serial. A serial that is missing here fails its test.</summary>
+    public Dictionary<string, double> Speeds { get; } = [];
+    public List<string> SpeedTests { get; } = [];
+    /// <summary>The serial each push used, in step with <see cref="Pushes"/>.</summary>
+    public List<string> PushSerials { get; } = [];
+    public Action<int>? OnPush { get; set; }
+    public Action<int>? OnMove { get; set; }
+    private int _moves;
+
+    public Task<double> MeasureSpeedAsync(string serial, CancellationToken ct = default)
     {
+        SpeedTests.Add(serial);
+        return Speeds.TryGetValue(serial, out var v) ? Task.FromResult(v) : throw new DeviceException("speed test failed");
+    }
+
+    private void EnsureConnected(string serial)
+    {
+        if (Extra.ContainsKey(serial)) return;
         if (!Connected) throw new IOException("device offline");
     }
 
     public Task<IReadOnlyList<DeviceInfo>> ListDevicesAsync(CancellationToken ct = default) =>
-        Task.FromResult<IReadOnlyList<DeviceInfo>>(Connected ? [new DeviceInfo(Serial, "device", "Fake Phone", false)] : []);
+        Task.FromResult<IReadOnlyList<DeviceInfo>>(
+            [.. Connected ? [new DeviceInfo(Serial, "device", "Fake Phone", false)] : Array.Empty<DeviceInfo>(),
+             .. Extra.Keys.Select(s => new DeviceInfo(s, "device", "Fake Phone", AdbClient.IsWifiSerial(s)))]);
 
-    public Task<string> GetHardwareIdAsync(string serial, CancellationToken ct = default) => Task.FromResult("HW-" + serial);
+    public Task<string> GetHardwareIdAsync(string serial, CancellationToken ct = default) => Task.FromResult(Extra.GetValueOrDefault(serial, "HW-" + serial));
 
     /// <summary>Folders made with MakeDirectoryAsync (folders that hold files exist implicitly).</summary>
     public HashSet<string> Dirs { get; } = new(StringComparer.OrdinalIgnoreCase);
@@ -40,7 +60,7 @@ public sealed class FakeDeviceClient : IDeviceClient
     /// <summary>The immediate children of <paramref name="path"/>, derived from the file and folder paths.</summary>
     public Task<IReadOnlyList<RemoteEntry>> ListDirectoryAsync(string serial, string path, CancellationToken ct = default)
     {
-        EnsureConnected();
+        EnsureConnected(serial);
         if (ListingsFail) throw new DeviceException("listing cut off");
         var dir = RemotePath.Normalize(path).TrimEnd('/');
         var entries = new Dictionary<string, RemoteEntry>(StringComparer.OrdinalIgnoreCase);
@@ -59,7 +79,7 @@ public sealed class FakeDeviceClient : IDeviceClient
 
     public Task<IReadOnlyList<RemoteEntry>> ListFilesRecursiveAsync(string serial, string path, CancellationToken ct = default)
     {
-        EnsureConnected();
+        EnsureConnected(serial);
         if (ListingsFail) throw new DeviceException("listing cut off");
         return Task.FromResult<IReadOnlyList<RemoteEntry>>(Files
             .Where(f => RemotePath.IsSameOrInside(f.Key, path) && !RemotePath.Normalize(f.Key).Equals(RemotePath.Normalize(path), StringComparison.OrdinalIgnoreCase))
@@ -68,7 +88,7 @@ public sealed class FakeDeviceClient : IDeviceClient
 
     public Task<long?> GetFileSizeAsync(string serial, string path, CancellationToken ct = default)
     {
-        EnsureConnected();
+        EnsureConnected(serial);
         SizeChecks++;
         return Task.FromResult(Files.TryGetValue(RemotePath.Normalize(path), out var s) ? s : (long?)null);
     }
@@ -77,9 +97,11 @@ public sealed class FakeDeviceClient : IDeviceClient
 
     public async Task PushFileAsync(string serial, string localPath, string remotePath, IProgress<long>? bytesSent, CancellationToken ct = default)
     {
-        EnsureConnected();
+        EnsureConnected(serial);
         var key = RemotePath.Normalize(remotePath);
         Pushes.Add(key);
+        PushSerials.Add(serial);
+        OnPush?.Invoke(Pushes.Count);
         var len = new FileInfo(localPath).Length;
         long sent = 0;
         Files[key] = 0;
@@ -109,25 +131,26 @@ public sealed class FakeDeviceClient : IDeviceClient
 
     public Task MakeDirectoryAsync(string serial, string path, CancellationToken ct = default)
     {
-        EnsureConnected();
+        EnsureConnected(serial);
         Dirs.Add(RemotePath.Normalize(path));
         return Task.CompletedTask;
     }
 
     public Task MoveAsync(string serial, string from, string to, CancellationToken ct = default)
     {
-        EnsureConnected();
+        EnsureConnected(serial);
         var f = RemotePath.Normalize(from);
         var t = RemotePath.Normalize(to);
         if (Files.ContainsKey(t) || Dirs.Contains(t)) throw new DestinationExistsException(t); // like the real one: never overwrites
         Files[t] = Files[f];
         Files.Remove(f);
+        OnMove?.Invoke(++_moves);
         return Task.CompletedTask;
     }
 
     public Task DeleteAsync(string serial, string path, CancellationToken ct = default)
     {
-        EnsureConnected();
+        EnsureConnected(serial);
         Deletes.Add(RemotePath.Normalize(path));
         foreach (var k in Files.Keys.Where(k => RemotePath.IsSameOrInside(k, path)).ToList()) Files.Remove(k);
         Dirs.RemoveWhere(d => RemotePath.IsSameOrInside(d, path));

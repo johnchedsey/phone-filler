@@ -249,6 +249,28 @@ public sealed class AdbClient(string host = "127.0.0.1", int port = 5037) : IDev
         await WriteSyncHeaderAsync(s, "QUIT", 0, ct);
     }
 
+    private const int SpeedTestBytes = 2 << 20;
+
+    public Task<double> MeasureSpeedAsync(string serial, CancellationToken ct = default) =>
+        Request(() => MeasureSpeedCoreAsync(serial, ct));
+
+    /// <summary>The phone reads the bytes into /dev/null and answers when it has them all, so buffering on the PC isn't counted.</summary>
+    private async Task<double> MeasureSpeedCoreAsync(string serial, CancellationToken ct)
+    {
+        var data = new byte[SpeedTestBytes];
+        Random.Shared.NextBytes(data);
+        var s = await OpenTransportAsync(serial, ct).ConfigureAwait(false);
+        await using var _ = s.ConfigureAwait(false);
+        await SendRequestAsync(s, $"exec:head -c {SpeedTestBytes} > /dev/null; echo {ShellOutput.RcMarker}$?", ct).ConfigureAwait(false);
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        for (var i = 0; i < data.Length; i += SyncChunk)
+            await s.WriteAsync(data.AsMemory(i, SyncChunk), ct).ConfigureAwait(false);
+        using var reader = new StreamReader(s, Encoding.UTF8, leaveOpen: true);
+        var reply = await reader.ReadLineAsync(ct).ConfigureAwait(false);
+        if (reply?.Trim() != ShellOutput.RcMarker + "0") throw new DeviceException("Speed test failed: " + reply);
+        return SpeedTestBytes / sw.Elapsed.TotalSeconds;
+    }
+
     // ------------------------------------------------------------------ plumbing
 
     private async Task<NetworkStream> ConnectAsync(CancellationToken ct)

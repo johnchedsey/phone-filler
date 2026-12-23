@@ -36,6 +36,8 @@ public interface IDeviceClient
     Task<long?> GetFileSizeAsync(string serial, string path, CancellationToken ct = default);
     Task<long> GetFreeSpaceAsync(string serial, string path, CancellationToken ct = default);
     Task PushFileAsync(string serial, string localPath, string remotePath, IProgress<long>? bytesSent, CancellationToken ct = default);
+    /// <summary>Times a small upload that the phone throws away (nothing is stored). Bytes per second.</summary>
+    Task<double> MeasureSpeedAsync(string serial, CancellationToken ct = default);
     Task MakeDirectoryAsync(string serial, string path, CancellationToken ct = default);
     /// <summary>Renames <paramref name="from"/>. Never overwrites: throws <see cref="DestinationExistsException"/> if <paramref name="to"/> exists.</summary>
     Task MoveAsync(string serial, string from, string to, CancellationToken ct = default);

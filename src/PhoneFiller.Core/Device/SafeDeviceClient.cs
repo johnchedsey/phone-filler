@@ -45,6 +45,8 @@ public sealed class SafeDeviceClient(IDeviceClient inner, Func<IReadOnlyCollecti
     public Task<long> GetFreeSpaceAsync(string serial, string path, CancellationToken ct = default) => inner.GetFreeSpaceAsync(serial, path, ct);
     public Task<string> ShellAsync(string serial, string command, CancellationToken ct = default) => inner.ShellAsync(serial, command, ct);
 
+    public Task<double> MeasureSpeedAsync(string serial, CancellationToken ct = default) => inner.MeasureSpeedAsync(serial, ct);
+
     public Task PushFileAsync(string serial, string localPath, string remotePath, IProgress<long>? bytesSent, CancellationToken ct = default)
     {
         GuardWrite(remotePath);

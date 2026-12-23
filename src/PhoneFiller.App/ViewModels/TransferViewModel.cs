@@ -253,6 +253,16 @@ public partial class TransferViewModel : ObservableObject
         }
     }
 
+    /// <summary>Empties the artist list after a finished transfer. Saved profiles keep theirs.</summary>
+    private void ClearArtists()
+    {
+        _main.Quotas.Clear();
+        _main.SaveQuotas();
+        _drawnQuotas = [];
+        ArtistSearch = "";
+        ArtistStatus = "";
+    }
+
     // ------------------------------------------------------------------ queue
 
     private readonly TransferQueue _queue = new(AppPaths.QueueFile);
@@ -826,8 +836,8 @@ public partial class TransferViewModel : ObservableObject
 
     // ------------------------------------------------------------------ run a journaled job
 
-    /// <param name="resetTargetChoice">Clear the Replace/Add choice after success ("ask every run"). Library sends
-    /// don't use that choice, so they leave it alone.</param>
+    /// <param name="resetTargetChoice">Clear the Replace/Add choice ("ask every run") and the artist list after success.
+    /// Library sends use neither, so they leave them alone.</param>
     public async Task<TransferOutcome?> RunJobAsync(long jobId, bool resetTargetChoice = true)
     {
         if (IsRunning || _main.SelectedDevice is not { IsReady: true } d) return null;
@@ -850,7 +860,7 @@ public partial class TransferViewModel : ObservableObject
                            (p.FilesFailed > 0 ? $"   ·   {p.FilesFailed} failed" : "");
             CurrentFileText = p.CurrentFile ?? "";
             SpeedText = p.BytesPerSecond > 0
-                ? $"{Fmt.Bytes((long)p.BytesPerSecond)}/s" + (p.Eta is { } eta ? $"   ·   {Fmt.LongDuration(eta)} left" : "")
+                ? $"{Fmt.Bytes((long)p.BytesPerSecond)}/s over {p.Connection}" + (p.Eta is { } eta ? $"   ·   {Fmt.LongDuration(eta)} left" : "")
                 : "";
         });
 
@@ -871,11 +881,11 @@ public partial class TransferViewModel : ObservableObject
                 // started instead of resuming would delete what was sent and needs them again.
                 var sent = await Task.Run(() => _main.Journal.GetItems(jobId).Where(i => i.Status == ItemStatus.Done).Select(i => i.LocalPath).ToList());
                 _queue.Remove(sent);
-                if (_main.Settings.MediaScanAfterTransfer && job != null)
+                if (_main.Settings.MediaScanAfterTransfer)
                 {
                     try
                     {
-                        var r = await engine.RequestMediaScanAsync(d.Serial, job.TargetRoot);
+                        var r = await engine.RequestMediaScanAsync(engine.Serial ?? d.Serial, job.TargetRoot);
                         AddLog("Asked the phone to scan for new music. " + r);
                     }
                     catch (Exception ex) { AddLog("Media scan request failed: " + ex.Message); }
@@ -885,6 +895,9 @@ public partial class TransferViewModel : ObservableObject
                 {
                     ReplaceMode = false;
                     AddMode = false;
+                    // The next run starts with an empty artist list too. Jobs from "Send to phone" (always seed 0) didn't
+                    // use the list, so resuming one of those leaves it alone.
+                    if (job.Seed != 0) ClearArtists();
                 }
                 CurrentFileText = "Done.";
             }

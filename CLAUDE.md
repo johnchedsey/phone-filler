@@ -30,7 +30,8 @@ Windows desktop app that indexes a large PC music library (50k+ tracks, mixed fo
      Max data (with a warning, and then nothing is added after them) but never the phone's free space.
   2. **Artist**: "Include tracks from these artists", always single tracks (whole-album mode is only for the random
      part), one "[5] tracks from <artist>" line each. Picked tracks count
-     towards the number. Artists are found by typing (`Library/ArtistCatalog`) or added with "🎲 Random artist", which
+     towards the number. The list is emptied when a transfer completes (also a resumed one), so the next run starts
+     fresh; not after an interruption or a "Send to phone". Profiles keep their own list. Artists are found by typing (`Library/ArtistCatalog`) or added with "🎲 Random artist", which
      obeys the Transfer genre filter.
   3. **Random**: fills the rest. Reroll changes only this part; the artist tracks have their own seed and a
      "Choose different tracks" button.
@@ -154,6 +155,12 @@ dotnet publish src/PhoneFiller.App -c Release -r win-x64 --self-contained -p:Pub
       - A watchdog abandons a push with no bytes for `StallTimeout` (30 s); shell/sync requests have timeouts too.
       - Resume skips finished items and treats a final file of the right size as done.
       - Detects a disconnect by re-listing devices.
+      - `ConnectionPicker`: when the phone is connected over both USB and WiFi, times them (`MeasureSpeedAsync`, 2 MB into
+        the phone's `/dev/null`) and uses the faster one. It never assumes USB wins: the user's bad cable ran at 0.28 MB/s.
+        Checked between files: at the start, when another connection appears (looks every 10 s), and every 5 minutes.
+        If the connection in use is lost, the job carries on over the other one. Only connections with the job's hardware id
+        count. Jobs with under 20 MB left skip the test. `TransferEngine.Serial` is the connection in use; the header's
+        Phone list doesn't follow it.
       - A full phone stops the job as `Interrupted` (`PhoneFullException`), so the rest can be resumed after freeing space.
       - Retries a failed file up to 3 times; a file that fails for good has its `.partial` removed.
       - Sends each file at its current size, so one re-tagged after the preview still goes through.

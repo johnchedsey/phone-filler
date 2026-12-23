@@ -217,7 +217,7 @@ public partial class QuickSendViewModel : ObservableObject
         var progress = new Progress<TransferProgress>(p =>
         {
             Percent = p.BytesTotal > 0 ? 100.0 * p.BytesDone / p.BytesTotal : 0;
-            Detail = $"{p.FilesDone} / {p.FilesTotal}   {p.CurrentFile}" + (p.BytesPerSecond > 0 ? $"   ·   {Fmt.Bytes((long)p.BytesPerSecond)}/s" : "");
+            Detail = $"{p.FilesDone} / {p.FilesTotal}   {p.CurrentFile}" + (p.BytesPerSecond > 0 ? $"   ·   {Fmt.Bytes((long)p.BytesPerSecond)}/s over {p.Connection}" : "");
         });
         var ct = _cts.Token;
         var outcome = await Task.Run(() => engine.RunAsync(jobId, device.Serial, progress, null, ct)); // off the UI thread
@@ -233,7 +233,7 @@ public partial class QuickSendViewModel : ObservableObject
 
         if (settings.MediaScanAfterTransfer)
         {
-            try { await engine.RequestMediaScanAsync(device.Serial, target); } catch (Exception ex) { Log("media scan: " + ex.Message); }
+            try { await engine.RequestMediaScanAsync(engine.Serial ?? device.Serial, target); } catch (Exception ex) { Log("media scan: " + ex.Message); }
         }
         Done(outcome.Failed > 0 ? $"Sent {outcome.Done} file(s); {outcome.Failed} failed." : $"Sent {outcome.Done} file(s) to {device.Model}.", skippedNote);
         return true;

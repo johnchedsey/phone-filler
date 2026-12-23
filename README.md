@@ -20,7 +20,7 @@ Built for big libraries: it is tested with more than 50,000 tracks in mixed form
   fill the rest. Rerolling only changes the random part.
 - **Genre filters.** Mark genres as "include only" or "exclude" for transfers. The Library has its own, separate genre filter
   for browsing.
-- **Artist quotas.** Include a set number of tracks (or whole albums) from chosen artists in every fill.
+- **Artist quotas.** Include a set number of tracks from chosen artists in every fill.
 - **Profiles.** Save a set of genres, quotas, mode and size, and load it later.
 - **Protected folders.** Pick one or more folders on the phone for music you keep there permanently; they're marked with
   🔒. Phone Filler reads them but never writes, renames or deletes anything in them, and skips any library track already
@@ -121,7 +121,8 @@ or WiFi.
    changes what you see.)
 2. On the **Transfer** page:
    - Choose Replace or Add for the target folder. The rest of the page unlocks once you do.
-   - Set **Max data**, and choose whether to fill up with **Single tracks** or **Whole albums**.
+   - Set **Max data**, and choose whether the **Random fill** uses **Single tracks** or **Whole albums**. Artist tracks are
+     always single tracks.
    - Under **Include tracks from these artists**, type a name to find an artist in your library, or click **🎲 Random
      artist**. Then set how many tracks you want from each. **Add artist tracks to queue** puts them in the queue without
      any random tracks. The ✕ takes out just that artist.
@@ -132,6 +133,10 @@ The queue is sent in this order: your **picked** tracks, then the **artist** tra
 
 - **Reroll** replaces only the random tracks. **Choose different tracks**, under the artist list, replaces only the
   artist tracks.
+- Changing Max data, the random fill or the genres doesn't touch the queue you have; it applies the next time you click
+  **Preview** or **Reroll**.
+- **Remove selected** takes any tracks out of the queue, and they aren't chosen again until the queue is cleared or sent.
+  **Clear queue** empties it. **Undo** takes back the last change to the queue: the last batch added, or the last removal.
 - Picked tracks ignore the genre filter, and count towards their artist's number.
 - If your picked tracks reach Max data you get a warning. They are all still sent, as long as the phone has room, but no
   artist or random tracks are added.

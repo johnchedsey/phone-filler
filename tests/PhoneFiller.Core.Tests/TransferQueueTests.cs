@@ -173,6 +173,43 @@ public sealed class TransferQueueTests : IDisposable
     }
 
     [Fact]
+    public void Album_mode_still_adds_exactly_the_asked_number_of_artist_tracks()
+    {
+        var lib = Library();
+        ArtistQuota[] quotas = [new("Artist 5", 5), new("Artist 6", 3)];
+        var artists = Plan(lib, [], quotas: quotas, mode: SelectionMode.Albums, draw: DrawParts.Artists);
+        Assert.Equal(8, artists.Items.Count);
+        Assert.Equal(5, artists.Items.Count(i => i.ForArtist == "Artist 5"));
+
+        // The random part is made of whole albums: complete, counting the artist tracks taken from them.
+        var full = Plan(lib, [], quotas: quotas, mode: SelectionMode.Albums);
+        Assert.Equal(Paths(artists, TrackSource.Artist), Paths(full, TrackSource.Artist));
+        Assert.NotEmpty(Paths(full, TrackSource.Random));
+        Assert.Equal(full.Items.Count, full.Items.Select(i => i.Track.Path).Distinct().Count());
+        foreach (var album in full.Items.Where(i => i.Source == TrackSource.Random).Select(i => i.Track.AlbumKey).Distinct())
+            Assert.Equal(10, full.Items.Count(i => i.Track.AlbumKey == album));
+
+        var edited = Plan(lib, [], mode: SelectionMode.Albums, draw: DrawParts.None, keep: full.Items.Where(i => i.ForArtist != "Artist 6").ToList());
+        Assert.Equal(full.Items.Count - 3, edited.Items.Count);
+    }
+
+    [Fact]
+    public void Queue_can_be_set_back()
+    {
+        var q = new TransferQueue(QueueFile);
+        q.Add([@"D:\a.mp3", @"D:\b.mp3"]);
+        var before = q.Paths.ToList();
+        q.Add([@"D:\c.mp3"]);
+        var changes = 0;
+        q.Changed += () => changes++;
+        q.Set(before);
+        q.Set(before);
+        Assert.Equal(1, changes);
+        Assert.Equal(before, new TransferQueue(QueueFile).Paths);
+        Assert.Equal(1, q.Add([@"D:\c.mp3"]));
+    }
+
+    [Fact]
     public void Queue_keeps_order_drops_duplicates_and_survives_a_restart()
     {
         var q = new TransferQueue(QueueFile);

@@ -71,7 +71,7 @@
                             </DockPanel>
                             <Slider Minimum="1" Maximum="1024" Value="{Binding CapGb}" IsSnapToTickEnabled="True" TickFrequency="1" Margin="0,0,0,8"/>
                             <StackPanel Orientation="Horizontal" Margin="0,0,0,4">
-                                <TextBlock Text="Fill with" Width="80" VerticalAlignment="Center"/>
+                                <TextBlock Text="Random fill" Width="80" VerticalAlignment="Center"/>
                                 <RadioButton Content="Single tracks" IsChecked="{Binding AlbumMode, Converter={x:Static vm:Inverters.Bool}}" Margin="0,0,14,0"/>
                                 <RadioButton Content="Whole albums" IsChecked="{Binding AlbumMode}"/>
                             </StackPanel>
@@ -82,7 +82,7 @@
                         <StackPanel>
                             <TextBlock Text="Include tracks from these artists" Style="{StaticResource SectionHeader}" Margin="0,0,0,4"/>
                             <TextBlock Style="{StaticResource Hint}" Margin="0,0,0,8"
-                                       Text="They go after your picked tracks, which count towards the number. With whole albums, albums are added until the number is reached."/>
+                                       Text="They go after your picked tracks, which count towards the number. Always single tracks, even when the random fill uses whole albums."/>
 
                             <ScrollViewer VerticalScrollBarVisibility="Auto" MaxHeight="230">
                                 <ItemsControl x:Name="ArtistList" ItemsSource="{Binding Quotas}">
@@ -227,9 +227,34 @@
 
             <StackPanel DockPanel.Dock="Top" Margin="0,0,0,6">
                 <DockPanel>
-                    <Button DockPanel.Dock="Right" Content="Clear picks" Command="{Binding ClearPickedCommand}" Margin="6,0,0,0" IsEnabled="{Binding CanEditQueue}"/>
-                    <Button DockPanel.Dock="Right" Content="Remove selected picks" Command="{Binding RemovePickedCommand}" Margin="6,0,0,0"
-                            CommandParameter="{Binding SelectedItems, ElementName=QueueGrid}" IsEnabled="{Binding CanEditQueue}"/>
+                    <Button DockPanel.Dock="Right" Content="Clear queue" Command="{Binding ClearQueueCommand}" Margin="6,0,0,0"
+                            ToolTip="Empty the whole queue. Your artist list stays.">
+                        <Button.Style>
+                            <Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+                                <Setter Property="IsEnabled" Value="{Binding CanEditQueue}"/>
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding QueueRows.Count}" Value="0">
+                                        <Setter Property="IsEnabled" Value="False"/>
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Button.Style>
+                    </Button>
+                    <Button DockPanel.Dock="Right" Content="Remove selected" Command="{Binding RemoveSelectedCommand}" Margin="6,0,0,0"
+                            CommandParameter="{Binding SelectedItems, ElementName=QueueGrid}" ToolTip="Take the selected tracks out of the queue">
+                        <Button.Style>
+                            <Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+                                <Setter Property="IsEnabled" Value="{Binding CanEditQueue}"/>
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding SelectedIndex, ElementName=QueueGrid}" Value="-1">
+                                        <Setter Property="IsEnabled" Value="False"/>
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Button.Style>
+                    </Button>
+                    <Button DockPanel.Dock="Right" Content="↶ Undo" Command="{Binding UndoCommand}" IsEnabled="{Binding CanUndo}" Margin="6,0,0,0"
+                            ToolTip="{Binding UndoText}" ToolTipService.ShowOnDisabled="True"/>
                     <TextBlock VerticalAlignment="Center" TextTrimming="CharacterEllipsis">
                         <Run Text="Transfer queue" FontWeight="SemiBold"/>
                         <Run Text="{Binding QueueText, Mode=OneWay}" Foreground="{StaticResource Muted}"/>

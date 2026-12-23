@@ -39,11 +39,12 @@ public partial class TransferViewModel : ObservableObject
                 main.Settings.Current.ExcludeGenres = exclude;
                 main.SaveSettings();
             });
-        Genres.Changed += InvalidatePlan;
+        Genres.Changed += OnFillSettingsChanged;
         _queue.Changed += () =>
         {
             QueueStatus = "";
             _inputsVersion++;
+            if (_undoing) return; // Undo puts the plan back itself
             if (Plan is { } plan) EditPlan(plan.Items); // the artist and random tracks stay as they are
             else RebuildQueue();
         };
@@ -119,7 +120,7 @@ public partial class TransferViewModel : ObservableObject
     {
         _main.Settings.Current.CapGb = value;
         _main.SaveSettings();
-        InvalidatePlan();
+        OnFillSettingsChanged();
         RebuildQueue(); // the size warning depends on it
     }
 
@@ -127,9 +128,20 @@ public partial class TransferViewModel : ObservableObject
     {
         _main.Settings.Current.Mode = value ? SelectionMode.Albums : SelectionMode.Tracks;
         _main.SaveSettings();
-        InvalidatePlan();
+        OnFillSettingsChanged();
     }
 
+    /// <summary>
+    /// Max data, the random fill type and the genre filter only decide what the next fill adds. The queue built so far
+    /// stays as it is; <see cref="UpdateWarnings"/> says when it no longer matches the settings.
+    /// </summary>
+    private void OnFillSettingsChanged()
+    {
+        _inputsVersion++;
+        if (Plan is { } plan) ShowPlan(plan);
+    }
+
+    private const string ReadyText = "Click Preview to fill the queue with artist and random tracks, or add only artist tracks on the left.";
     private const string ChooseFirst = "First choose Add or Replace on the left.";
 
     /// <summary>
@@ -146,9 +158,10 @@ public partial class TransferViewModel : ObservableObject
     private void OnTargetModeChanged()
     {
         InvalidatePlan();
-        PlanSummary = TargetModeChosen ? "Click Preview to fill the queue with artist and random tracks, or add only artist tracks on the left." : ChooseFirst;
+        PlanSummary = TargetModeChosen ? ReadyText : ChooseFirst;
         OnPropertyChanged(nameof(TargetModeChosen));
         OnPropertyChanged(nameof(CanEditQueue));
+        UndoChanged();
     }
 
     private void InvalidatePlan() => InvalidatePlan("Settings changed — click Preview again.");
@@ -157,6 +170,13 @@ public partial class TransferViewModel : ObservableObject
     private int _inputsVersion;
 
     private void InvalidatePlan(string why)
+    {
+        ForgetUndoPlans();
+        DropPlan(why);
+    }
+
+    /// <summary>Takes the artist and random tracks out of the queue; the picks stay.</summary>
+    private void DropPlan(string why)
     {
         _inputsVersion++;
         if (Plan == null) return;
@@ -220,6 +240,7 @@ public partial class TransferViewModel : ObservableObject
     private void RemoveQuota(QuotaItem? q)
     {
         if (q == null) return;
+        PushUndo($"remove {q.Artist}", q);
         _main.Quotas.Remove(q);
         _main.SaveQuotas();
         ArtistStatus = "";
@@ -296,29 +317,130 @@ public partial class TransferViewModel : ObservableObject
         QueueRows = rows;
     }
 
+    // ------------------------------------------------------------------ undo
+
+    /// <summary>A plan with everything needed to show, edit and start it again.</summary>
+    private sealed record PlanState(SelectionPlan Plan, PlanStamp? Stamp, SelectionRequest? Request, List<string> Notes, IReadOnlyList<ArtistQuota> Drawn, FillSettings? FilledWith);
+
+    /// <summary>The queue before one change. <paramref name="Artist"/>: the line that change removed from the artist list.</summary>
+    private sealed record UndoStep(string What, IReadOnlyList<string> Picks, PlanState? Plan, IReadOnlyList<string> Removed, QuotaItem? Artist, int ArtistIndex);
+
+    private const int MaxUndo = 30;
+    private readonly List<UndoStep> _undo = [];
+    private bool _undoing;
+
+    public bool CanUndo => CanEditQueue && _undo.Count > 0;
+    public string UndoText => _undo.Count == 0 ? "Nothing to undo" : $"Undo: {_undo[^1].What}";
+
+    private void UndoChanged()
+    {
+        OnPropertyChanged(nameof(CanUndo));
+        OnPropertyChanged(nameof(UndoText));
+    }
+
+    /// <summary>Remembers the queue as it is now. Call before changing it.</summary>
+    private void PushUndo(string what, QuotaItem? artist = null)
+    {
+        var plan = Plan is { } p ? new PlanState(p, _planStamp, _planRequest, _planNotes, _drawnQuotas, _filledWith) : null;
+        _undo.Add(new UndoStep(what, _queue.Paths.ToList(), plan, _removed.ToList(), artist, artist == null ? -1 : _main.Quotas.IndexOf(artist)));
+        if (_undo.Count > MaxUndo) _undo.RemoveAt(0);
+        UndoChanged();
+    }
+
+    /// <summary>
+    /// After a change of phone, folders or Add/Replace the remembered plans no longer hold; only the picks can
+    /// still be brought back. Steps that wouldn't change anything any more are dropped.
+    /// </summary>
+    private void ForgetUndoPlans()
+    {
+        IReadOnlyList<string> next = _queue.Paths;
+        for (var i = _undo.Count - 1; i >= 0; i--)
+        {
+            _undo[i] = _undo[i] with { Plan = null };
+            if (_undo[i].Artist == null && _undo[i].Picks.SequenceEqual(next, StringComparer.OrdinalIgnoreCase)) _undo.RemoveAt(i);
+            else next = _undo[i].Picks;
+        }
+        UndoChanged();
+    }
+
+    /// <summary>Takes back the last change to the queue: the last batch added, or the last removal.</summary>
+    [RelayCommand]
+    private void Undo()
+    {
+        if (!CanUndo || IsPlanning) return;
+        var step = _undo[^1];
+        _undo.RemoveAt(_undo.Count - 1);
+        _undoing = true;
+        try { _queue.Set(step.Picks); }
+        finally { _undoing = false; }
+        _removed.Clear();
+        _removed.UnionWith(step.Removed);
+        if (step.Artist is { } q && !_main.Quotas.Any(x => x.Artist.Equals(q.Artist, StringComparison.OrdinalIgnoreCase)))
+        {
+            _main.Quotas.Insert(Math.Clamp(step.ArtistIndex, 0, _main.Quotas.Count), q);
+            _main.SaveQuotas();
+        }
+        if (step.Plan is { } old)
+        {
+            _planStamp = old.Stamp;
+            _planRequest = old.Request;
+            _planNotes = old.Notes;
+            _drawnQuotas = old.Drawn;
+            _filledWith = old.FilledWith;
+            Seed = old.Plan.Seed;
+            if (old.Request?.ArtistSeed is { } artistSeed) ArtistSeed = artistSeed;
+            ShowPlan(old.Plan);
+        }
+        else
+        {
+            DropPlan(ReadyText);
+            RebuildQueue();
+        }
+        UndoChanged();
+    }
+
     /// <summary>Adds hand-picked library tracks to the end of the picks. Needs no phone, and works during a transfer (for the next one).</summary>
     public void AddToQueue(IReadOnlyList<Track> tracks)
     {
         if (tracks.Count == 0) return;
+        var fresh = tracks.Select(t => t.Path).Except(_queue.Paths, StringComparer.OrdinalIgnoreCase).Count();
+        if (fresh > 0) PushUndo($"add {fresh:N0} track{(fresh == 1 ? "" : "s")} from the Library");
         var added = _queue.Add(tracks.Select(t => t.Path));
         var already = tracks.Count - added;
         QueueStatus = (added == 0 ? "Already in the transfer queue." : $"✓ Added {added:N0} track{(added == 1 ? "" : "s")} to the transfer queue" +
                        (already > 0 ? $" ({already:N0} already in it)." : ".")) + $"  Queue: {QueueText}";
     }
 
+    /// <summary>Tracks taken out of the queue by hand: Preview, Reroll and the artist button don't bring them back until the queue is cleared or sent.</summary>
+    private readonly HashSet<string> _removed = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Removes the selected rows, whether picked, artist or random.</summary>
     [RelayCommand]
-    private void RemovePicked(System.Collections.IList? selected)
+    private void RemoveSelected(System.Collections.IList? selected)
     {
-        if (IsRunning || selected == null) return;
-        _queue.Remove(selected.OfType<QueueRow>().Where(r => r.Source == TrackSource.Picked).Select(r => r.Track.Path).ToList());
+        if (!CanEditQueue || selected == null) return;
+        var rows = selected.OfType<QueueRow>().ToList(); // a copy: the selection goes away as the queue changes
+        if (rows.Count == 0) return;
+        PushUndo($"remove {rows.Count:N0} track{(rows.Count == 1 ? "" : "s")}");
+        var gone = rows.Select(r => r.Track.Path).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        _removed.UnionWith(gone);
+        _inputsVersion++;
+        if (Plan is { } plan && rows.Any(r => r.Source != TrackSource.Picked))
+            EditPlan(plan.Items.Where(i => i.Source == TrackSource.Picked || !gone.Contains(i.Track.Path)).ToList());
+        _queue.Remove(rows.Where(r => r.Source == TrackSource.Picked).Select(r => r.Track.Path));
     }
 
+    /// <summary>Empties the whole queue. The artist list on the left stays.</summary>
     [RelayCommand]
-    private void ClearPicked()
+    private void ClearQueue()
     {
-        if (IsRunning || _queue.Paths.Count == 0) return;
-        if (_queue.Paths.Count > 1 && MessageBox.Show($"Remove all {_queue.Paths.Count:N0} picked tracks from the queue?", "Transfer queue",
+        if (!CanEditQueue || QueueRows.Count == 0) return;
+        var picks = _queue.Paths.Count;
+        if (picks > 1 && MessageBox.Show($"Clear the queue? This includes the {picks:N0} tracks you picked in the Library.", "Transfer queue",
                 MessageBoxButton.OKCancel, MessageBoxImage.Question) != MessageBoxResult.OK) return;
+        PushUndo("clear queue");
+        _removed.Clear();
+        DropPlan("The queue is empty.");
         _queue.Clear();
     }
 
@@ -327,6 +449,9 @@ public partial class TransferViewModel : ObservableObject
     /// <summary>What the current plan was made from, so it can be edited without reading the phone again.</summary>
     private SelectionRequest? _planRequest;
     private List<string> _planNotes = [];
+    private sealed record FillSettings(SelectionMode Mode, double CapGb, GenreFilter Genres);
+    /// <summary>The settings the queue was last filled with.</summary>
+    private FillSettings? _filledWith;
     /// <summary>The artist list that the queue's artist tracks were drawn for.</summary>
     private IReadOnlyList<ArtistQuota> _drawnQuotas = [];
 
@@ -358,12 +483,15 @@ public partial class TransferViewModel : ObservableObject
         {
             Tracks = keep.Where(i => i.Source != TrackSource.Picked).Select(i => i.Track).ToList(),
             Picked = PickedTracks(), Keep = keep, Draw = DrawParts.None,
-            TargetRoot = request.TargetRoot, CapBytes = request.CapBytes, SpaceBytes = request.SpaceBytes, Mode = request.Mode,
+            TargetRoot = request.TargetRoot,
+            // Max data may have been lowered since: that alone never takes tracks out.
+            CapBytes = Math.Max(old.TotalBytes, CapBytes), SpaceBytes = request.SpaceBytes, Mode = request.Mode,
             Seed = request.Seed, ArtistSeed = request.ArtistSeed, Protected = request.Protected, ExistingTarget = request.ExistingTarget,
         });
         if (plan.Items.Count == 0 && plan.SkippedPicks.Count == 0)
         {
-            InvalidatePlan("The queue is empty.");
+            DropPlan("The queue is empty.");
+            RebuildQueue();
             return;
         }
         ShowPlan(plan with { EligibleTracks = old.EligibleTracks, SkippedAsDuplicates = old.SkippedAsDuplicates });
@@ -374,10 +502,11 @@ public partial class TransferViewModel : ObservableObject
         Plan = plan;
         var albums = plan.Items.Select(i => i.Track.AlbumKey).Distinct().Count();
         int Count(TrackSource s) => plan.Items.Count(i => i.Source == s);
-        PlanSummary = $"{plan.Items.Count:N0} tracks ({Count(TrackSource.Picked):N0} picked, {Count(TrackSource.Artist):N0} artist, {Count(TrackSource.Random):N0} random) from {albums:N0} albums   ·   {Fmt.Bytes(plan.TotalBytes)} of {Fmt.Bytes(plan.CapBytes)} cap   ·   " +
+        var cap = Math.Min(CapBytes, _planRequest?.SpaceBytes ?? long.MaxValue);
+        PlanSummary = $"{plan.Items.Count:N0} tracks ({Count(TrackSource.Picked):N0} picked, {Count(TrackSource.Artist):N0} artist, {Count(TrackSource.Random):N0} random) from {albums:N0} albums   ·   {Fmt.Bytes(plan.TotalBytes)} of {Fmt.Bytes(cap)} cap   ·   " +
                       $"{plan.EligibleTracks:N0} eligible, {plan.SkippedAsDuplicates:N0} already on phone   ·   seed {plan.Seed}" +
                       (Count(TrackSource.Artist) > 0 ? $", artist seed {_planRequest?.ArtistSeed}" : "") +
-                      (Count(TrackSource.Random) == 0 && plan.TotalBytes < plan.CapBytes ? "\nClick Preview to fill the rest with random tracks, or Start transfer to send just these." : "");
+                      (Count(TrackSource.Random) == 0 && plan.TotalBytes < cap ? "\nClick Preview to fill the rest with random tracks, or Start transfer to send just these." : "");
         UpdateWarnings();
     }
 
@@ -388,6 +517,18 @@ public partial class TransferViewModel : ObservableObject
         IEnumerable<string> lines = _planNotes.Concat(plan.Warnings);
         if (!_main.Quotas.Where(q => !string.IsNullOrWhiteSpace(q.Artist)).Select(q => new ArtistQuota(q.Artist.Trim(), q.Count)).SequenceEqual(_drawnQuotas))
             lines = lines.Append("The artist list changed — click \"Add artist tracks to queue\" to update the queue.");
+        if (_filledWith is { } filled)
+        {
+            var hasRandom = plan.Items.Any(i => i.Source == TrackSource.Random);
+            var genres = Genres.Filter;
+            var genresChanged = !filled.Genres.Include.SetEquals(genres.Include) || !filled.Genres.Exclude.SetEquals(genres.Exclude);
+            if (hasRandom && (filled.Mode != _main.Settings.Current.Mode || filled.CapGb != CapGb || genresChanged))
+                lines = lines.Append("The random fill settings changed. The queue stays as it is; click Preview to fill it again with the new settings.");
+            else if (genresChanged && plan.Items.Any(i => i.Source == TrackSource.Artist))
+                lines = lines.Append("The genre filter changed. The queue stays as it is; click \"Add artist tracks to queue\" to choose those tracks again.");
+            if (plan.TotalBytes > CapBytes && filled.CapGb != CapGb)
+                lines = lines.Append($"The queue ({Fmt.Bytes(plan.TotalBytes)}) is larger than Max data ({Fmt.Bytes(CapBytes)}).");
+        }
         PlanWarnings = string.Join("\n", lines);
     }
 
@@ -455,6 +596,7 @@ public partial class TransferViewModel : ObservableObject
                           "It can't be started; connect the phone and click Preview again.");
             }
 
+            var fill = new FillSettings(_main.Settings.Current.Mode, CapGb, Genres.Filter);
             var picked = PickedTracks();
             if (_queue.Paths.Count - picked.Count is > 0 and var missing)
                 notes.Add($"{missing:N0} picked track(s) are no longer in the library and won't be sent.");
@@ -464,7 +606,7 @@ public partial class TransferViewModel : ObservableObject
                 Picked = picked,
                 SpaceBytes = spaceBytes,
                 ArtistSeed = ArtistSeed,
-                Tracks = _main.Tracks,
+                Tracks = _removed.Count == 0 ? _main.Tracks : _main.Tracks.Where(t => !_removed.Contains(t.Path)).ToList(),
                 TargetRoot = targetRoot,
                 CapBytes = capBytes,
                 Seed = Seed,
@@ -483,6 +625,12 @@ public partial class TransferViewModel : ObservableObject
                 PlanSummary = "Something changed while the queue was being filled — try again.";
                 return;
             }
+            var before = Plan?.Items.Select(i => (i.Track.Path, i.Source)) ?? PickedTracks().Select(t => (t.Path, TrackSource.Picked));
+            if (!plan.Items.Select(i => (i.Track.Path, i.Source)).SequenceEqual(before))
+                PushUndo(draw == DrawParts.Artists ? "add artist tracks" : "fill with artist and random tracks");
+            // Random tracks that were only kept still come from the earlier settings.
+            if (draw == DrawParts.All || _filledWith == null || !plan.Items.Any(i => i.Source == TrackSource.Random))
+                _filledWith = fill;
             _planRequest = request;
             _planNotes = notes;
             _drawnQuotas = request.Quotas;
@@ -538,7 +686,10 @@ public partial class TransferViewModel : ObservableObject
             outcome = await RunJobAsync(jobId);
             // Picks that were on the phone all along are done with too.
             if (outcome is { Status: JobStatus.Completed, Refused: false })
+            {
+                _removed.Clear();
                 _queue.Remove(plan.SkippedPicks.Where(s => s.OnPhone).Select(s => s.Track.Path));
+            }
         }
         finally
         {
@@ -668,6 +819,7 @@ public partial class TransferViewModel : ObservableObject
     {
         OnPropertyChanged(nameof(SendBlockedReason));
         OnPropertyChanged(nameof(CanEditQueue));
+        UndoChanged();
     }
 
     partial void OnIsPreparingSendChanged(bool value) => OnPropertyChanged(nameof(SendBlockedReason));
@@ -680,6 +832,7 @@ public partial class TransferViewModel : ObservableObject
     {
         if (IsRunning || _main.SelectedDevice is not { IsReady: true } d) return null;
         if (_main.Journal.GetJob(jobId) is not { } job) return null;
+        _undo.Clear(); // what is sent can't be undone
         IsRunning = true;
         _main.ResumeJob = null;
         _pause.Resume();

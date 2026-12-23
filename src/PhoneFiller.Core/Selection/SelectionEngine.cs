@@ -40,6 +40,7 @@ public sealed class SelectionRequest
     public DrawParts Draw { get; init; } = DrawParts.All;
     /// <summary>The items of the plan being changed, for the parts that <see cref="Draw"/> doesn't draw.</summary>
     public IReadOnlyList<PlannedItem> Keep { get; init; } = [];
+    /// <summary>How the random part is filled. Picked and artist tracks are always single tracks.</summary>
     public SelectionMode Mode { get; init; } = SelectionMode.Tracks;
     public GenreFilter Genres { get; init; } = new();
     public IReadOnlyList<ArtistQuota> Quotas { get; init; } = [];
@@ -162,18 +163,21 @@ public static class SelectionEngine
             var available = candidates.ToDictionary(t => t.Path, StringComparer.OrdinalIgnoreCase);
             foreach (var c in chosen) available.Remove(c.Track.Path);
             var kept = r.Keep.Where(i => i.Source == source && available.ContainsKey(i.Track.Path)).ToList();
-            var groups = r.Mode == SelectionMode.Albums
-                ? kept.GroupBy(i => (object)(i.Track.AlbumKey, i.ForArtist)) // whole albums stay whole
+            var groups = r.Mode == SelectionMode.Albums && source == TrackSource.Random
+                ? kept.GroupBy(i => (object)i.Track.AlbumKey) // whole albums stay whole
                 : kept.GroupBy(i => (object)i);
             foreach (var g in groups)
                 if (!TryTake(new Unit(g.Select(i => available[i.Track.Path]).ToList()), source, g.First().ForArtist)) dropped += g.Count();
         }
 
-        // 3. Artist quotas. Picked tracks by the artist count towards the number.
+        // 3. Artist quotas: exactly that many single tracks, also when whole albums are used for the random part. Picked
+        //    tracks by the artist count towards the number.
+        var singles = r.Mode == SelectionMode.Tracks ? units
+            : candidates.Where(t => r.Genres.Passes(t.GenreKeys)).Select(t => new Unit([t])).ToList();
         if (r.Draw == DrawParts.None) KeepPart(TrackSource.Artist);
         foreach (var q in r.Quotas.Where(q => r.Draw != DrawParts.None && !filledByPicks && q.Count > 0 && !string.IsNullOrWhiteSpace(q.Artist)))
         {
-            var pool = units.Where(u => !u.Taken && u.MatchesArtist(q.Artist)).ToArray();
+            var pool = singles.Where(u => !u.Taken && u.MatchesArtist(q.Artist)).ToArray();
             // Each artist has a draw of its own, so adding or removing one doesn't change the tracks of the others.
             (r.ArtistSeed is { } artistSeed ? new Random(SeedFor(artistSeed, q.Artist)) : rng).Shuffle(pool);
             int got = chosen.Count(c => c.Source == TrackSource.Picked && c.Track.MatchesArtist(q.Artist));
@@ -188,7 +192,12 @@ public static class SelectionEngine
                     : $"Only {got} of {q.Count} tracks for '{q.Artist}' fit or were available.");
         }
 
-        // 4. Random fill up to the cap.
+        // 4. Random fill up to the cap. An album that an artist track was taken from offers the rest of its tracks.
+        if (r.Mode == SelectionMode.Albums)
+        {
+            var taken = chosen.Select(c => c.Track.Path).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            units = units.Select(u => new Unit(u.Tracks.Where(t => !taken.Contains(t.Path)).ToList())).Where(u => u.Tracks.Count > 0).ToList();
+        }
         if (r.Draw != DrawParts.All) KeepPart(TrackSource.Random);
         if (dropped > 0) warnings.Add($"{dropped:N0} artist or random track(s) were taken out of the queue to stay within the size limit.");
         var rest = r.Draw == DrawParts.All ? units.Where(u => !u.Taken).ToArray() : [];

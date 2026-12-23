@@ -28,7 +28,8 @@ Windows desktop app that indexes a large PC music library (50k+ tracks, mixed fo
 - **The transfer queue has three parts, in this order** (also the sending order; `TrackSource`):
   1. **Picked**: added by hand from the Library ("Add to transfer queue"). They ignore the genre filter. They may exceed
      Max data (with a warning, and then nothing is added after them) but never the phone's free space.
-  2. **Artist**: "Include tracks from these artists", one "[5] tracks from <artist>" line each. Picked tracks count
+  2. **Artist**: "Include tracks from these artists", always single tracks (whole-album mode is only for the random
+     part), one "[5] tracks from <artist>" line each. Picked tracks count
      towards the number. Artists are found by typing (`Library/ArtistCatalog`) or added with "🎲 Random artist", which
      obeys the Transfer genre filter.
   3. **Random**: fills the rest. Reroll changes only this part; the artist tracks have their own seed and a
@@ -180,18 +181,24 @@ dotnet publish src/PhoneFiller.App -c Release -r win-x64 --self-contained -p:Pub
   - Device selection (`OnDeviceSelectedAsync`) clears the previous phone's folders at once and drops stale results with a
     generation counter. Transfers don't use the selection's guard: `TransferViewModel.CreateEngine(job.DeviceId)` builds
     an engine guarded by **that phone's** protected folders from settings (`MainViewModel.DeviceFor`/`ProtectedFor`).
-  - A change of `HardwareId`, `TargetFolder` or `ProtectedFolders` invalidates the Transfer page's preview.
+  - A change of `HardwareId`, `TargetFolder` or `ProtectedFolders`, or of Add/Replace, invalidates the Transfer page's preview.
   - `GenreFilterList` + `Views/GenreFilterView` are one genre list; the Library and Transfer view models each own one.
   - `TransferViewModel.QueueRows` is what the queue grid shows: always the picks, plus the preview's artist and random
     tracks. During a run it keeps showing the queue being sent. A change made while a preview is being built
     (`_inputsVersion`) discards that preview.
   - The Transfer page is disabled until Add or Replace is chosen (`TargetModeChosen`, `CanEditQueue`), so it locks again
     after each successful run. Pause/Stop must stay enabled: a resumed job runs without a choice.
-  - Edits to the queue never empty it. Adding or removing a pick, or removing an artist, changes the plan in place
+  - "Remove selected" and "Clear queue" act on every row, not just picks. Removed tracks (`_removed`) aren't drawn again
+    until the queue is cleared or sent.
+  - Undo (`_undo`) takes back one queue change at a time: call `PushUndo` before every change the user makes to the queue.
+    `InvalidatePlan` (settings changed) strips the remembered plans, because they no longer hold; `DropPlan` doesn't.
+    The history is cleared when a job runs.
+  - Edits to the queue never empty it. Adding or removing a track, or removing an artist, changes the plan in place
     (`EditPlan`, `DrawParts.None`: nothing new is drawn). "Add artist tracks to queue" uses `DrawParts.Artists` (keeps the
     random tracks, adds none). Other artist-list changes only show a reminder. Each artist's draw is seeded separately
-    (`SelectionEngine.SeedFor`), so the other artists keep their tracks. Phone, folder, mode, size and genre changes
-    still invalidate the plan.
+    (`SelectionEngine.SeedFor`), so the other artists keep their tracks. Changing Max data, the random fill type or
+    the genre filter leaves the queue as it is too (`OnFillSettingsChanged`): they only affect the next fill. Only phone,
+    folder and Add/Replace changes invalidate the plan.
   - `LibraryViewModel.Refresh` filters and sorts on the thread pool; only the newest result is shown.
 - **Tray and lifetime** (`App.xaml.cs`, `Tray/TrayIcon.cs`, `SingleInstance.cs`, `StartupRegistration.cs`):
   - `ShutdownMode=OnExplicitShutdown`. Closing the main window hides it to the tray (a one-time balloon, `TrayHintShown`).

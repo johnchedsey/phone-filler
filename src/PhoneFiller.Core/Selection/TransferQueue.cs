@@ -44,6 +44,17 @@ public sealed class TransferQueue
         return removed;
     }
 
+    /// <summary>Sets the whole list (undo).</summary>
+    public void Set(IReadOnlyList<string> paths)
+    {
+        if (paths.SequenceEqual(_paths, StringComparer.OrdinalIgnoreCase)) return;
+        _paths.Clear();
+        _set.Clear();
+        foreach (var p in paths)
+            if (_set.Add(p)) _paths.Add(p);
+        SaveAndNotify();
+    }
+
     public void Clear() => Remove(_paths.ToList());
 
     private void Load()

@@ -46,7 +46,13 @@ public partial class TransferViewModel : ObservableObject
             InvalidatePlan("The queue changed — click Preview to fill it up again.");
             RebuildQueue();
         };
-        main.Quotas.CollectionChanged += (_, _) => InvalidatePlan();
+        foreach (var q in main.Quotas) q.PropertyChanged += OnQuotaEdited;
+        main.Quotas.CollectionChanged += (_, e) =>
+        {
+            foreach (var q in e.OldItems?.OfType<QuotaItem>() ?? []) q.PropertyChanged -= OnQuotaEdited;
+            foreach (var q in e.NewItems?.OfType<QuotaItem>() ?? []) q.PropertyChanged += OnQuotaEdited;
+            InvalidatePlan();
+        };
         // A preview belongs to one phone and its folders: any change to them makes it stale.
         main.PropertyChanged += (_, e) =>
         {
@@ -149,8 +155,46 @@ public partial class TransferViewModel : ObservableObject
         while (Log.Count > 2000) Log.RemoveAt(0);
     }
 
+    // ------------------------------------------------------------------ artists
+
+    private ArtistCatalog _artists = new([]);
+
+    /// <summary>What is typed in the "find an artist" box.</summary>
+    [ObservableProperty] private string _artistSearch = "";
+    [ObservableProperty] private IReadOnlyList<ArtistEntry> _artistMatches = [];
+    [ObservableProperty] private string _artistStatus = "";
+
+    partial void OnArtistSearchChanged(string value)
+    {
+        ArtistMatches = _artists.Search(value);
+        ArtistStatus = value.Trim().Length > 0 && ArtistMatches.Count == 0 ? "No artist in your library matches that." : "";
+    }
+
     [RelayCommand]
-    private void AddQuotaRow() => _main.Quotas.Add(new QuotaItem { Artist = "", Count = 5 });
+    private void AddArtist(string? name)
+    {
+        if (string.IsNullOrWhiteSpace(name)) return;
+        ArtistSearch = "";
+        ArtistStatus = _main.AddQuota(name) ? $"Added {name}." : $"{name} is already in the list.";
+    }
+
+    /// <summary>Enter in the search box: the best match.</summary>
+    [RelayCommand]
+    private void AddFirstMatch() => AddArtist(ArtistMatches.FirstOrDefault()?.Name);
+
+    /// <summary>Adds an artist chosen at random from those the genre filter allows.</summary>
+    [RelayCommand]
+    private void AddRandomArtist()
+    {
+        if (_artists.PickRandom(Genres.Filter, _main.Quotas.Select(q => q.Artist), Random.Shared) is { } name) AddArtist(name);
+        else ArtistStatus = "No other artist matches the genre filter below.";
+    }
+
+    private void OnQuotaEdited(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+    {
+        _main.SaveQuotas();
+        InvalidatePlan();
+    }
 
     [RelayCommand]
     private void RemoveQuota(QuotaItem? q)
@@ -158,12 +202,6 @@ public partial class TransferViewModel : ObservableObject
         if (q == null) return;
         _main.Quotas.Remove(q);
         _main.SaveQuotas();
-    }
-
-    public void QuotasEdited()
-    {
-        _main.SaveQuotas();
-        InvalidatePlan();
     }
 
     // ------------------------------------------------------------------ queue
@@ -189,6 +227,8 @@ public partial class TransferViewModel : ObservableObject
         var byPath = new Dictionary<string, Track>(_main.Tracks.Count, StringComparer.OrdinalIgnoreCase);
         foreach (var t in _main.Tracks) byPath[t.Path] = t;
         _byPath = byPath;
+        _artists = new ArtistCatalog(_main.Tracks);
+        if (ArtistSearch.Length > 0) ArtistMatches = _artists.Search(ArtistSearch);
         RebuildQueue();
     }
 

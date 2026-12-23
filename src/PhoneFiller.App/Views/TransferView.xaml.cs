@@ -20,9 +20,12 @@ public partial class TransferView : UserControl
         };
     }
 
-    private void QuotaGrid_CellEditEnding(object? sender, DataGridCellEditEndingEventArgs e)
+    /// <summary>Enter in a number box applies it (leaving the box does too).</summary>
+    private void Count_KeyDown(object sender, System.Windows.Input.KeyEventArgs e)
     {
-        // Let the binding commit first, then persist.
-        Dispatcher.BeginInvoke(() => (DataContext as TransferViewModel)?.QuotasEdited());
+        if (e.Key != System.Windows.Input.Key.Enter || sender is not TextBox box) return;
+        box.GetBindingExpression(TextBox.TextProperty)?.UpdateSource();
+        box.SelectAll();
+        e.Handled = true;
     }
 }

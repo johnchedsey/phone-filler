@@ -122,13 +122,15 @@ or WiFi.
 2. On the **Transfer** page:
    - Choose Replace or Add for the target folder.
    - Set **Max data**, and choose whether to fill up with **Single tracks** or **Whole albums**.
-   - Under **Include x number of tracks from these artists**, list artists and how many tracks you want from each.
+   - Under **Include tracks from these artists**, type a name to find an artist in your library, or click **🎲 Random
+     artist**. Then set how many tracks you want from each.
    - Click genres to cycle them between include only (✓), exclude (✕) and no filter.
    - Click **Preview** to fill the queue, then **Start transfer**.
 
 The queue is sent in this order: your **picked** tracks, then the **artist** tracks, then **random** tracks up to Max data.
 
-- **Reroll** replaces only the random tracks. The 🎲 next to the artist list replaces only the artist tracks.
+- **Reroll** replaces only the random tracks. **Choose different tracks**, under the artist list, replaces only the
+  artist tracks.
 - Picked tracks ignore the genre filter, and count towards their artist's number.
 - If your picked tracks reach Max data you get a warning. They are all still sent, as long as the phone has room, but no
   artist or random tracks are added.

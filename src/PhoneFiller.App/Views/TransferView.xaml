@@ -66,33 +66,75 @@
 
                 <Border Style="{StaticResource Card}">
                     <StackPanel>
-                        <DockPanel>
-                            <Button DockPanel.Dock="Right" Content="+ Add" Command="{Binding AddQuotaRowCommand}" Margin="0" VerticalAlignment="Top"/>
-                            <Button DockPanel.Dock="Right" Content="🎲" Command="{Binding RerollArtistsCommand}" Margin="6,0" VerticalAlignment="Top"
-                                    ToolTip="Choose other tracks from these artists"/>
-                            <TextBlock Text="Include x number of tracks from these artists" Style="{StaticResource SectionHeader}" Margin="0,0,0,4" TextWrapping="Wrap"/>
-                        </DockPanel>
-                        <TextBlock Style="{StaticResource Hint}" Text="Added after your picked tracks, which count towards the number (whole albums in album mode). Tip: right-click a track in the Library." Margin="0,0,0,6"/>
-                        <DataGrid x:Name="QuotaGrid" ItemsSource="{Binding Quotas}" IsReadOnly="False" CanUserAddRows="False" MaxHeight="220"
-                                  CellEditEnding="QuotaGrid_CellEditEnding" SelectionMode="Single">
-                            <DataGrid.Columns>
-                                <DataGridTextColumn Header="Artist" Binding="{Binding Artist, UpdateSourceTrigger=PropertyChanged}" Width="*"/>
-                                <DataGridTextColumn Header="Tracks" Binding="{Binding Count, UpdateSourceTrigger=PropertyChanged}" Width="60"/>
-                                <DataGridTemplateColumn Width="30">
-                                    <DataGridTemplateColumn.CellTemplate>
-                                        <DataTemplate>
-                                            <Button Content="✕" Padding="4,0" Margin="0" Background="Transparent" BorderThickness="0"
-                                                    Command="{Binding DataContext.RemoveQuotaCommand, RelativeSource={RelativeSource AncestorType=DataGrid}}"
+                        <TextBlock Text="Include tracks from these artists" Style="{StaticResource SectionHeader}" Margin="0,0,0,4"/>
+                        <TextBlock Style="{StaticResource Hint}" Margin="0,0,0,8"
+                                   Text="They go after your picked tracks, which count towards the number. With whole albums, albums are added until the number is reached."/>
+
+                        <ScrollViewer VerticalScrollBarVisibility="Auto" MaxHeight="230">
+                            <ItemsControl x:Name="ArtistList" ItemsSource="{Binding Quotas}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate DataType="{x:Type vm:QuotaItem}">
+                                        <DockPanel Margin="0,0,0,4">
+                                            <Button DockPanel.Dock="Right" Content="✕" Padding="6,0" Margin="4,0,0,0" Background="Transparent" BorderThickness="0"
+                                                    ToolTip="Remove this artist"
+                                                    Command="{Binding DataContext.RemoveQuotaCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
                                                     CommandParameter="{Binding}"/>
-                                        </DataTemplate>
-                                    </DataGridTemplateColumn.CellTemplate>
-                                </DataGridTemplateColumn>
-                            </DataGrid.Columns>
-                        </DataGrid>
-                        <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
+                                            <Button Content="−" Padding="7,0" Margin="0" Command="{Binding FewerCommand}" ToolTip="One track fewer"/>
+                                            <TextBox Text="{Binding Count, UpdateSourceTrigger=LostFocus}" Width="44" TextAlignment="Center"
+                                                     KeyDown="Count_KeyDown" ToolTip="Number of tracks" AutomationProperties.Name="Number of tracks"/>
+                                            <Button Content="+" Padding="7,0" Margin="0" Command="{Binding MoreCommand}" ToolTip="One track more"/>
+                                            <TextBlock Text="tracks from" Foreground="{StaticResource Muted}" VerticalAlignment="Center" Margin="8,0,5,0"/>
+                                            <TextBlock Text="{Binding Artist}" FontWeight="SemiBold" VerticalAlignment="Center"
+                                                       TextTrimming="CharacterEllipsis" ToolTip="{Binding Artist}"/>
+                                        </DockPanel>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </ScrollViewer>
+
+                        <TextBlock Text="Add an artist" Margin="0,6,0,3"/>
+                        <DockPanel>
+                            <Button DockPanel.Dock="Right" Content="🎲 Random artist" Command="{Binding AddRandomArtistCommand}" Margin="6,0,0,0"
+                                    ToolTip="Add an artist chosen at random (from the genres allowed below)"/>
+                            <TextBox x:Name="ArtistSearchBox" Text="{Binding ArtistSearch, UpdateSourceTrigger=PropertyChanged}"
+                                     ToolTip="Type part of a name, then click an artist or press Enter for the first one">
+                                <TextBox.InputBindings>
+                                    <KeyBinding Key="Enter" Command="{Binding AddFirstMatchCommand}"/>
+                                </TextBox.InputBindings>
+                            </TextBox>
+                        </DockPanel>
+                        <ListBox ItemsSource="{Binding ArtistMatches}" MaxHeight="170" BorderBrush="{StaticResource Border}" HorizontalContentAlignment="Stretch"
+                                 ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                            <ListBox.Style>
+                                <Style TargetType="ListBox">
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding ArtistMatches.Count}" Value="0">
+                                            <Setter Property="Visibility" Value="Collapsed"/>
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </ListBox.Style>
+                            <ListBox.ItemTemplate>
+                                <DataTemplate>
+                                    <Button HorizontalContentAlignment="Stretch" Background="Transparent" BorderThickness="0" Padding="2" Margin="0" MinHeight="0"
+                                            Command="{Binding DataContext.AddArtistCommand, RelativeSource={RelativeSource AncestorType=ListBox}}"
+                                            CommandParameter="{Binding Name}" AutomationProperties.Name="{Binding Name}">
+                                        <DockPanel>
+                                            <TextBlock DockPanel.Dock="Right" Text="{Binding Tracks, StringFormat={}{0:N0} tracks}" Foreground="{StaticResource Muted}" Margin="6,0,0,0"/>
+                                            <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis"/>
+                                        </DockPanel>
+                                    </Button>
+                                </DataTemplate>
+                            </ListBox.ItemTemplate>
+                        </ListBox>
+                        <TextBlock Text="{Binding ArtistStatus}" Style="{StaticResource Hint}" Margin="0,3,0,0"/>
+
+                        <DockPanel Margin="0,6,0,0">
+                            <Button DockPanel.Dock="Right" Content="Choose different tracks" Command="{Binding RerollArtistsCommand}" Margin="0"
+                                    ToolTip="Keep these artists, but choose other tracks by them. Random tracks keep their seed."/>
                             <TextBlock Text="Artist seed" VerticalAlignment="Center" Margin="0,0,4,0" Foreground="{StaticResource Muted}"/>
-                            <TextBox Text="{Binding ArtistSeed}" Width="80"/>
-                        </StackPanel>
+                            <TextBox Text="{Binding ArtistSeed}" Width="80" HorizontalAlignment="Left"/>
+                        </DockPanel>
                     </StackPanel>
                 </Border>
 

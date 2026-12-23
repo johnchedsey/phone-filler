@@ -28,8 +28,11 @@ Windows desktop app that indexes a large PC music library (50k+ tracks, mixed fo
 - **The transfer queue has three parts, in this order** (also the sending order; `TrackSource`):
   1. **Picked**: added by hand from the Library ("Add to transfer queue"). They ignore the genre filter. They may exceed
      Max data (with a warning, and then nothing is added after them) but never the phone's free space.
-  2. **Artist**: "Include x number of tracks from these artists". Picked tracks count towards the number.
-  3. **Random**: fills the rest. Reroll changes only this part; the artist tracks have their own seed and 🎲 button.
+  2. **Artist**: "Include tracks from these artists", one "[5] tracks from <artist>" line each. Picked tracks count
+     towards the number. Artists are found by typing (`Library/ArtistCatalog`) or added with "🎲 Random artist", which
+     obeys the Transfer genre filter.
+  3. **Random**: fills the rest. Reroll changes only this part; the artist tracks have their own seed and a
+     "Choose different tracks" button.
 - **The random part is purely random** (no "recently sent" weighting). Both seeds are shown so a run can be reproduced.
 - **Two separate genre filters.** The Library's only changes what is shown there (`AppSettings.LibraryIncludeGenres` /
   `LibraryExcludeGenres`). The Transfer page's decides the artist and random tracks (`Current`, saved in profiles).

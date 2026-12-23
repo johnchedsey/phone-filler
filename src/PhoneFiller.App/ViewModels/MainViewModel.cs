@@ -14,8 +14,15 @@ namespace PhoneFiller.App.ViewModels;
 
 public partial class QuotaItem : ObservableObject
 {
+    public const int MaxCount = 9999;
+
     [ObservableProperty] private string _artist = "";
     [ObservableProperty] private int _count = 5;
+
+    partial void OnCountChanged(int value) => Count = Math.Clamp(value, 1, MaxCount);
+
+    [RelayCommand] private void More() => Count++;
+    [RelayCommand] private void Fewer() => Count--;
 }
 
 /// <summary>App shell: owns services, shared state (library, genres, quotas, phone) and the child pages.</summary>
@@ -161,12 +168,14 @@ public partial class MainViewModel : ObservableObject
         Transfer.Genres.Rebuild(genres);
     }
 
-    public void AddQuota(string artist, int count = 5)
+    /// <summary>Adds an artist to the Transfer page's list; false if it is already there.</summary>
+    public bool AddQuota(string artist, int count = 5)
     {
         var existing = Quotas.FirstOrDefault(q => q.Artist.Equals(artist, StringComparison.OrdinalIgnoreCase));
-        if (existing != null) return;
+        if (existing != null) return false;
         Quotas.Add(new QuotaItem { Artist = artist, Count = count });
         SaveQuotas();
+        return true;
     }
 
     public void SaveQuotas()

@@ -1,4 +1,3 @@
-using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Windows;
 using System.Windows.Data;
@@ -36,10 +35,20 @@ public partial class LibraryViewModel : ObservableObject
         _main = main;
         _debounce = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(250) };
         _debounce.Tick += (_, _) => { _debounce.Stop(); Refresh(); };
-        main.GenreFilterChanged += Refresh;
+        Genres = new GenreFilterList(
+            "Click to cycle: ✓ show only · ✕ hide · blank = no filter. Only changes this view; transfers have their own filter on the Transfer page.",
+            () => (main.Settings.LibraryIncludeGenres, main.Settings.LibraryExcludeGenres),
+            (include, exclude) =>
+            {
+                main.Settings.LibraryIncludeGenres = include;
+                main.Settings.LibraryExcludeGenres = exclude;
+                main.SaveSettings();
+            });
+        Genres.Changed += Refresh;
     }
 
-    public ObservableCollection<GenreFacet> Genres => _main.Genres;
+    /// <summary>This page's own genre filter; it doesn't affect transfers.</summary>
+    public GenreFilterList Genres { get; }
 
     /// <summary>Grid columns the user hid (keys are the columns' sort fields); the view applies them.</summary>
     public IReadOnlyCollection<string> HiddenColumns => _main.Settings.HiddenLibraryColumns;
@@ -55,7 +64,6 @@ public partial class LibraryViewModel : ObservableObject
     [ObservableProperty] private ListCollectionView? _rows;
     [ObservableProperty] private string _searchText = "";
     [ObservableProperty] private string _artistFilter = "";
-    [ObservableProperty] private string _genreSearch = "";
     [ObservableProperty] private IReadOnlyList<ArtistFacet> _artists = [];
     [ObservableProperty] private ArtistFacet? _selectedArtist;
     [ObservableProperty] private IReadOnlyList<AlbumFacet> _albums = [];
@@ -65,7 +73,6 @@ public partial class LibraryViewModel : ObservableObject
     [ObservableProperty] private bool _isScanning;
     [ObservableProperty] private double _scanPercent;
     [ObservableProperty] private string _scanText = "";
-    [ObservableProperty] private ICollectionView? _genreView;
 
     /// <summary>Active sort, most significant first. Default: Album artist → Year → Album → Disc/Track.</summary>
     public List<SortKey> Sort { get; } =
@@ -83,10 +90,6 @@ public partial class LibraryViewModel : ObservableObject
             .Select(g => new ArtistFacet(g.First().EffectiveAlbumArtist, g.Select(t => t.AlbumKey).Distinct().Count(), g.Count()))
             .OrderBy(a => SortName(a.Name), StringComparer.OrdinalIgnoreCase)
             .ToList();
-        var gv = CollectionViewSource.GetDefaultView(_main.Genres);
-        gv.Filter = o => GenreSearch.Length == 0 || ((GenreFacet)o).Name.Contains(GenreSearch, StringComparison.OrdinalIgnoreCase);
-        GenreView = gv;
-
         // Automatic reloads must not lose the user's place: keep artist/album selection (search, sort, genres live elsewhere).
         var artistName = SelectedArtist?.Name;
         var albumKey = SelectedAlbum?.Key;
@@ -164,7 +167,6 @@ public partial class LibraryViewModel : ObservableObject
 
     partial void OnSearchTextChanged(string value) { _debounce.Stop(); _debounce.Start(); }
     partial void OnArtistFilterChanged(string value) => FilterArtists();
-    partial void OnGenreSearchChanged(string value) => GenreView?.Refresh();
     partial void OnGroupByChanged(string value) => Refresh();
     partial void OnSelectedAlbumChanged(AlbumFacet? value) => Refresh();
 
@@ -195,9 +197,6 @@ public partial class LibraryViewModel : ObservableObject
         Refresh();
     }
 
-    [RelayCommand]
-    private void ClearGenres() => _main.SetGenreStates(_ => GenreState.Neutral);
-
     // ------------------------------------------------------------------ filter + sort
 
     public void ApplySort(string member, ListSortDirection direction, bool addToExisting)
@@ -224,7 +223,7 @@ public partial class LibraryViewModel : ObservableObject
     private async Task RefreshAsync()
     {
         var version = ++_refreshVersion;
-        var genre = _main.CurrentGenreFilter();
+        var genre = Genres.Filter;
         var tokens = SearchText.ToLowerInvariant().Split(' ', StringSplitOptions.RemoveEmptyEntries);
         var artist = SelectedArtist?.Name;
         var album = SelectedAlbum?.Key;
@@ -321,7 +320,7 @@ public partial class LibraryViewModel : ObservableObject
     {
         if (t == null) return;
         _main.AddQuota(t.Artist.Length > 0 ? t.Artist : t.EffectiveAlbumArtist);
-        _main.Transfer.Notify($"Added artist quota: {t.Artist} × 5 (edit it on the Transfer page).");
+        _main.Transfer.Notify($"Including 5 tracks from {t.Artist} (edit the number on the Transfer page).");
     }
 
     /// <summary>Right-click → Send to phone: the selected tracks go to the target folder (Add only, duplicates skipped).</summary>
@@ -329,12 +328,26 @@ public partial class LibraryViewModel : ObservableObject
     private Task SendToPhoneAsync(System.Collections.IList? selected) =>
         selected == null ? Task.CompletedTask : _main.Transfer.SendTracksAsync(selected.OfType<Track>().ToList());
 
+    /// <summary>Right-click → Add to transfer queue: works without a phone; the tracks are queued in the grid's order.</summary>
+    [RelayCommand]
+    private void AddToQueue(System.Collections.IList? selected)
+    {
+        if (selected == null) return;
+        var tracks = selected.OfType<Track>().ToList(); // in the order they were clicked
+        if (tracks.Count > 1 && Rows != null)
+        {
+            var set = tracks.ToHashSet();
+            tracks = Rows.OfType<Track>().Where(set.Contains).ToList();
+        }
+        _main.Transfer.AddToQueue(tracks);
+    }
+
     [RelayCommand]
     private void ExcludeGenre(Track? t)
     {
         if (t == null) return;
         var keys = t.GenreKeys.ToHashSet();
-        _main.SetGenreStates(g => keys.Contains(g.Key) ? GenreState.Exclude : null);
+        Genres.Set(g => keys.Contains(g.Key) ? GenreState.Exclude : null);
     }
 
     [RelayCommand]
@@ -342,7 +355,7 @@ public partial class LibraryViewModel : ObservableObject
     {
         if (t == null) return;
         var keys = t.GenreKeys.ToHashSet();
-        _main.SetGenreStates(g => keys.Contains(g.Key) ? GenreState.Include : GenreState.Neutral);
+        Genres.Set(g => keys.Contains(g.Key) ? GenreState.Include : GenreState.Neutral);
     }
 
     [RelayCommand]

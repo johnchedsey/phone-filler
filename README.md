@@ -16,13 +16,16 @@ Built for big libraries: it is tested with more than 50,000 tracks in mixed form
 
 - **Random fill up to a size cap.** Choose single tracks or whole albums. Each run is seeded and the seed is shown, so you
   can reproduce a selection or reroll it.
-- **Genre filters.** Mark genres as "include only" or "exclude".
-- **Artist quotas.** Guarantee N tracks (or albums) from chosen artists in every fill.
+- **Transfer queue.** Pick tracks yourself in the Library, add a number of tracks from chosen artists, and let random tracks
+  fill the rest. Rerolling only changes the random part.
+- **Genre filters.** Mark genres as "include only" or "exclude" for transfers. The Library has its own, separate genre filter
+  for browsing.
+- **Artist quotas.** Include a set number of tracks (or whole albums) from chosen artists in every fill.
 - **Profiles.** Save a set of genres, quotas, mode and size, and load it later.
 - **Protected folders.** Pick one or more folders on the phone for music you keep there permanently; they're marked with
   🔒. Phone Filler reads them but never writes, renames or deletes anything in them, and skips any library track already
   in one. A protected folder can sit inside the target folder (for example target `Music`, protected `Music/!Music`).
-- **Target folder.** Random picks go here. Each run asks whether to **Replace** what's there (after a confirmation) or
+- **Target folder.** The transfer queue is copied here. Each run asks whether to **Replace** what's there (after a confirmation) or
   **Add** to it, skipping duplicates.
 - **Send hand-picked tracks.** In the Library, select one or more tracks, right-click and choose **Send to phone** (or
   **Send N tracks to phone**). They're added to the target folder of the connected phone; tracks already on it are
@@ -113,12 +116,23 @@ or WiFi.
 
 ### 5. Fill it
 
-1. On the **Library** page, click genres to cycle them between include only (✓), exclude (✕) and no filter.
-2. Right-click a track and choose **Add artist quota** to always include that artist.
-3. On the **Transfer** page:
-   - Choose **Single tracks** or **Whole albums** and set **Max data**.
-   - Click **Preview** to see the picks; **Reroll** for a different set.
-   - Choose Replace or Add for the target folder, then click **Start transfer**.
+1. On the **Library** page, select tracks you definitely want, right-click and choose **Add to transfer queue**. This works
+   without a phone connected, and the queue is remembered when you close the app. (The genre list on this page only
+   changes what you see.)
+2. On the **Transfer** page:
+   - Choose Replace or Add for the target folder.
+   - Set **Max data**, and choose whether to fill up with **Single tracks** or **Whole albums**.
+   - Under **Include x number of tracks from these artists**, list artists and how many tracks you want from each.
+   - Click genres to cycle them between include only (✓), exclude (✕) and no filter.
+   - Click **Preview** to fill the queue, then **Start transfer**.
+
+The queue is sent in this order: your **picked** tracks, then the **artist** tracks, then **random** tracks up to Max data.
+
+- **Reroll** replaces only the random tracks. The 🎲 next to the artist list replaces only the artist tracks.
+- Picked tracks ignore the genre filter, and count towards their artist's number.
+- If your picked tracks reach Max data you get a warning. They are all still sent, as long as the phone has room, but no
+  artist or random tracks are added.
+- Picked tracks leave the queue once a transfer has finished. Ones that failed stay for the next run.
 
 A preview belongs to the phone and folders it was made for. If no phone was connected when you clicked Preview, or the
 phone, its folders or Replace/Add changed since, click **Preview** again before starting.

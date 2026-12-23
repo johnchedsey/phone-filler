@@ -65,6 +65,9 @@ public sealed class AppSettings
     public WindowBounds? MainWindow { get; set; }
     /// <summary>Library grid columns the user hid, by sort field (e.g. "Path", "Bitrate"). Empty = all shown.</summary>
     public List<string> HiddenLibraryColumns { get; set; } = [];
+    /// <summary>The Library page's own genre filter. It only changes what is shown there; transfers use <see cref="Current"/>.</summary>
+    public List<string> LibraryIncludeGenres { get; set; } = [];
+    public List<string> LibraryExcludeGenres { get; set; } = [];
     public Dictionary<string, DeviceSettings> Devices { get; set; } = [];
     public string? LastWifiAddress { get; set; }
     /// <summary>Phones used over WiFi before; Phone Filler reconnects them by itself when no phone is connected.</summary>

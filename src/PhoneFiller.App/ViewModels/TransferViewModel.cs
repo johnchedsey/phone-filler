@@ -4,11 +4,15 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using PhoneFiller.Core;
 using PhoneFiller.Core.Device;
+using PhoneFiller.Core.Library;
 using PhoneFiller.Core.Selection;
 using PhoneFiller.Core.Settings;
 using PhoneFiller.Core.Transfer;
 
 namespace PhoneFiller.App.ViewModels;
+
+/// <summary>One line of the queue on the Transfer page. <paramref name="No"/> is the sending order.</summary>
+public sealed record QueueRow(int No, TrackSource Source, Track Track, string RemotePath, string Status);
 
 public partial class TransferViewModel : ObservableObject
 {
@@ -25,7 +29,23 @@ public partial class TransferViewModel : ObservableObject
         _capGb = main.Settings.Current.CapGb;
         _albumMode = main.Settings.Current.Mode == SelectionMode.Albums;
         _seed = Random.Shared.Next(1, 1_000_000);
-        main.GenreFilterChanged += () => { OnPropertyChanged(nameof(GenreSummary)); InvalidatePlan(); };
+        _artistSeed = Random.Shared.Next(1, 1_000_000);
+        Genres = new GenreFilterList(
+            "Click to cycle: ✓ include only · ✕ exclude · blank = no filter. Applies to the artist and random tracks; tracks you picked yourself are always kept.",
+            () => (main.Settings.Current.IncludeGenres, main.Settings.Current.ExcludeGenres),
+            (include, exclude) =>
+            {
+                main.Settings.Current.IncludeGenres = include;
+                main.Settings.Current.ExcludeGenres = exclude;
+                main.SaveSettings();
+            });
+        Genres.Changed += InvalidatePlan;
+        _queue.Changed += () =>
+        {
+            QueueStatus = "";
+            InvalidatePlan("The queue changed — click Preview to fill it up again.");
+            RebuildQueue();
+        };
         main.Quotas.CollectionChanged += (_, _) => InvalidatePlan();
         // A preview belongs to one phone and its folders: any change to them makes it stale.
         main.PropertyChanged += (_, e) =>
@@ -52,19 +72,24 @@ public partial class TransferViewModel : ObservableObject
 
     public MainViewModel Main => _main;
     public ObservableCollection<QuotaItem> Quotas => _main.Quotas;
-    public string GenreSummary => _main.GenreSummary();
+    /// <summary>The genre filter for the artist and random tracks; separate from the Library page's.</summary>
+    public GenreFilterList Genres { get; }
     public ObservableCollection<FilterProfile> Profiles { get; } = [];
     public ObservableCollection<string> Log { get; } = [];
 
     [ObservableProperty] private double _capGb;
+    private long CapBytes => (long)(CapGb * (1L << 30));
     [ObservableProperty] private bool _albumMode;
     [ObservableProperty] private int _seed;
     /// <summary>Asked every run (per the user's decision); null until chosen.</summary>
     [ObservableProperty] private bool _replaceMode;
     [ObservableProperty] private bool _addMode;
 
+    /// <summary>Seed of the artist tracks, apart from <see cref="Seed"/> so that Reroll leaves them alone.</summary>
+    [ObservableProperty] private int _artistSeed;
+
     [ObservableProperty] private SelectionPlan? _plan;
-    [ObservableProperty] private string _planSummary = "Click Preview to roll a random selection.";
+    [ObservableProperty] private string _planSummary = "Click Preview to fill the queue with artist and random tracks.";
     [ObservableProperty] private string _planWarnings = "";
     [ObservableProperty] private bool _isPlanning;
 
@@ -87,6 +112,7 @@ public partial class TransferViewModel : ObservableObject
         _main.Settings.Current.CapGb = value;
         _main.SaveSettings();
         InvalidatePlan();
+        RebuildQueue(); // the size warning depends on it
     }
 
     partial void OnAlbumModeChanged(bool value)
@@ -101,8 +127,12 @@ public partial class TransferViewModel : ObservableObject
 
     private void InvalidatePlan() => InvalidatePlan("Settings changed — click Preview again.");
 
+    /// <summary>Bumped by every change a preview depends on, so one still being made then isn't shown as current.</summary>
+    private int _inputsVersion;
+
     private void InvalidatePlan(string why)
     {
+        _inputsVersion++;
         if (Plan == null) return;
         Plan = null;
         _planStamp = null;
@@ -136,8 +166,105 @@ public partial class TransferViewModel : ObservableObject
         InvalidatePlan();
     }
 
+    // ------------------------------------------------------------------ queue
+
+    private readonly TransferQueue _queue = new(AppPaths.QueueFile);
+    private Dictionary<string, Track> _byPath = [];
+    /// <summary>Keeps showing the queue being sent (its plan is already gone) until that transfer ends.</summary>
+    private bool _showingRun;
+
+    /// <summary>In sending order: picked tracks (always shown), then the preview's artist and random tracks.</summary>
+    [ObservableProperty] private IReadOnlyList<QueueRow> _queueRows = [];
+    /// <summary>"Queue: 12 picked tracks · 96 MB".</summary>
+    [ObservableProperty] private string _queueText = "";
+    /// <summary>Set while there is no preview (a preview has its own warnings).</summary>
+    [ObservableProperty] private string _queueWarning = "";
+    /// <summary>Result of the last "Add to transfer queue", shown under the Library grid.</summary>
+    [ObservableProperty] private string _queueStatus = "";
+
+    partial void OnPlanChanged(SelectionPlan? value) => RebuildQueue();
+
+    public void OnLibraryLoaded()
+    {
+        var byPath = new Dictionary<string, Track>(_main.Tracks.Count, StringComparer.OrdinalIgnoreCase);
+        foreach (var t in _main.Tracks) byPath[t.Path] = t;
+        _byPath = byPath;
+        RebuildQueue();
+    }
+
+    /// <summary>The picks that are in the library, in queue order.</summary>
+    private List<Track> PickedTracks() => _queue.Paths.Select(p => _byPath.GetValueOrDefault(p)).OfType<Track>().ToList();
+
+    private void RebuildQueue()
+    {
+        var picked = PickedTracks();
+        var bytes = picked.Sum(t => t.Size);
+        QueueText = _queue.Paths.Count == 0
+            ? "No picked tracks. Right-click tracks in the Library to add some."
+            : $"{_queue.Paths.Count:N0} picked track{(_queue.Paths.Count == 1 ? "" : "s")} · {Fmt.Bytes(bytes)}";
+        QueueWarning = Plan == null && picked.Count > 0 && bytes >= CapBytes
+            ? $"⚠ Your picked tracks ({Fmt.Bytes(bytes)}) reach the {CapGb:0.##} GB size limit. They will all be sent if the phone has room, but no artist or random tracks will be added."
+            : "";
+        if (_showingRun) return;
+
+        var paths = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        var skipped = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        if (Plan is { } plan)
+        {
+            foreach (var i in plan.Items.Where(i => i.Source == TrackSource.Picked)) paths[i.Track.Path] = i.RemotePath;
+            foreach (var s in plan.SkippedPicks) skipped[s.Track.Path] = s.Reason;
+        }
+        var rows = new List<QueueRow>();
+        foreach (var p in _queue.Paths)
+        {
+            var inLibrary = _byPath.TryGetValue(p, out var t);
+            t ??= new Track { Path = p, Title = Path.GetFileName(p) };
+            rows.Add(new QueueRow(rows.Count + 1, TrackSource.Picked, t, paths.GetValueOrDefault(p, ""),
+                skipped.GetValueOrDefault(p) ?? (inLibrary ? "" : "no longer in the library")));
+        }
+        if (Plan != null)
+            foreach (var i in Plan.Items.Where(i => i.Source != TrackSource.Picked))
+                rows.Add(new QueueRow(rows.Count + 1, i.Source, i.Track, i.RemotePath, ""));
+        QueueRows = rows;
+    }
+
+    /// <summary>Adds hand-picked library tracks to the end of the picks. Needs no phone, and works during a transfer (for the next one).</summary>
+    public void AddToQueue(IReadOnlyList<Track> tracks)
+    {
+        if (tracks.Count == 0) return;
+        var added = _queue.Add(tracks.Select(t => t.Path));
+        var already = tracks.Count - added;
+        QueueStatus = (added == 0 ? "Already in the transfer queue." : $"✓ Added {added:N0} track{(added == 1 ? "" : "s")} to the transfer queue" +
+                       (already > 0 ? $" ({already:N0} already in it)." : ".")) + $"  Queue: {QueueText}";
+    }
+
+    [RelayCommand]
+    private void RemovePicked(System.Collections.IList? selected)
+    {
+        if (IsRunning || selected == null) return;
+        _queue.Remove(selected.OfType<QueueRow>().Where(r => r.Source == TrackSource.Picked).Select(r => r.Track.Path).ToList());
+    }
+
+    [RelayCommand]
+    private void ClearPicked()
+    {
+        if (IsRunning || _queue.Paths.Count == 0) return;
+        if (_queue.Paths.Count > 1 && MessageBox.Show($"Remove all {_queue.Paths.Count:N0} picked tracks from the queue?", "Transfer queue",
+                MessageBoxButton.OKCancel, MessageBoxImage.Question) != MessageBoxResult.OK) return;
+        _queue.Clear();
+    }
+
     // ------------------------------------------------------------------ preview
 
+    /// <summary>Other artist tracks; the picks and the random seed stay.</summary>
+    [RelayCommand]
+    private Task RerollArtistsAsync()
+    {
+        ArtistSeed = Random.Shared.Next(1, 1_000_000);
+        return PreviewAsync();
+    }
+
+    /// <summary>Other random tracks; the picked and artist tracks stay.</summary>
     [RelayCommand]
     private Task RerollAsync()
     {
@@ -156,12 +283,14 @@ public partial class TransferViewModel : ObservableObject
             return;
         }
         IsPlanning = true;
+        var inputs = _inputsVersion;
         PlanSummary = "Reading phone folders…";
         PlanWarnings = "";
         try
         {
             var mode = ReplaceMode ? TargetMode.Replace : TargetMode.Add;
-            var capBytes = (long)(CapGb * (1L << 30));
+            var capBytes = CapBytes;
+            var spaceBytes = long.MaxValue;
             var notes = new List<string>();
             DeviceIndex prot = DeviceIndex.Empty;
             DeviceIndex? target = null;
@@ -188,6 +317,7 @@ public partial class TransferViewModel : ObservableObject
                 var effective = SelectionEngine.EffectiveCap(capBytes, _main.FreeBytes, reserve, mode, target.TotalBytes);
                 if (effective < capBytes) notes.Add($"Cap reduced to {Fmt.Bytes(effective)} to fit free space on the phone (keeping {_main.Settings.ReserveGb:0.#} GB reserve).");
                 capBytes = effective;
+                spaceBytes = SelectionEngine.EffectiveCap(long.MaxValue, _main.FreeBytes, reserve, mode, target.TotalBytes);
             }
             else
             {
@@ -195,25 +325,41 @@ public partial class TransferViewModel : ObservableObject
                           "It can't be started; connect the phone and click Preview again.");
             }
 
+            var picked = PickedTracks();
+            if (_queue.Paths.Count - picked.Count is > 0 and var missing)
+                notes.Add($"{missing:N0} picked track(s) are no longer in the library and won't be sent.");
+
             var request = new SelectionRequest
             {
+                Picked = picked,
+                SpaceBytes = spaceBytes,
+                ArtistSeed = ArtistSeed,
                 Tracks = _main.Tracks,
                 TargetRoot = targetRoot,
                 CapBytes = capBytes,
                 Seed = Seed,
                 Mode = AlbumMode ? SelectionMode.Albums : SelectionMode.Tracks,
-                Genres = _main.CurrentGenreFilter(),
+                Genres = Genres.Filter,
                 Quotas = _main.Settings.Current.Quotas,
                 Protected = prot,
                 // Add mode: skip what's in the target and never overwrite its files. Replace mode: it gets cleared.
                 ExistingTarget = mode == TargetMode.Add ? target : null,
             };
             var plan = await Task.Run(() => SelectionEngine.Plan(request));
+            if (inputs != _inputsVersion)
+            {
+                Plan = null;
+                _planStamp = null;
+                PlanSummary = "Something changed while the preview was being made — click Preview again.";
+                return;
+            }
             Plan = plan;
             _planStamp = new PlanStamp(hardwareId, targetRoot, protectedFolders, mode, phoneIndexed);
             var albums = plan.Items.Select(i => i.Track.AlbumKey).Distinct().Count();
-            PlanSummary = $"{plan.Items.Count:N0} tracks from {albums:N0} albums   ·   {Fmt.Bytes(plan.TotalBytes)} of {Fmt.Bytes(plan.CapBytes)} cap   ·   " +
-                          $"{plan.EligibleTracks:N0} eligible, {plan.SkippedAsDuplicates:N0} already on phone   ·   seed {plan.Seed}";
+            int Count(TrackSource s) => plan.Items.Count(i => i.Source == s);
+            PlanSummary = $"{plan.Items.Count:N0} tracks ({Count(TrackSource.Picked):N0} picked, {Count(TrackSource.Artist):N0} artist, {Count(TrackSource.Random):N0} random) from {albums:N0} albums   ·   {Fmt.Bytes(plan.TotalBytes)} of {Fmt.Bytes(plan.CapBytes)} cap   ·   " +
+                          $"{plan.EligibleTracks:N0} eligible, {plan.SkippedAsDuplicates:N0} already on phone   ·   seed {plan.Seed}" +
+                          (Count(TrackSource.Artist) > 0 ? $", artist seed {request.ArtistSeed}" : "");
             PlanWarnings = string.Join("\n", notes.Concat(plan.Warnings));
         }
         catch (Exception ex)
@@ -254,10 +400,24 @@ public partial class TransferViewModel : ObservableObject
             return;
 
         var jobId = _main.Journal.CreateJob(_main.HardwareId, _main.TargetFolder!, ReplaceMode, plan.Seed, plan.Items);
+        _showingRun = true;
         Plan = null;
         _planStamp = null;
         PlanSummary = "Transfer started.";
-        var outcome = await RunJobAsync(jobId);
+        PlanWarnings = "";
+        TransferOutcome? outcome;
+        try
+        {
+            outcome = await RunJobAsync(jobId);
+            // Picks that were on the phone all along are done with too.
+            if (outcome is { Status: JobStatus.Completed, Refused: false })
+                _queue.Remove(plan.SkippedPicks.Where(s => s.OnPhone).Select(s => s.Track.Path));
+        }
+        finally
+        {
+            _showingRun = false;
+            RebuildQueue();
+        }
         if (outcome is { Refused: true })
         {
             _main.Journal.DeleteJob(jobId); // nothing happened; don't offer it for resuming
@@ -291,7 +451,7 @@ public partial class TransferViewModel : ObservableObject
     /// Sends hand-picked library tracks to the target folder, always in Add mode: tracks already in a protected folder or
     /// the target are skipped, and nothing on the phone is overwritten or deleted. Journaled, so it can be resumed.
     /// </summary>
-    public async Task SendTracksAsync(IReadOnlyList<Core.Library.Track> tracks)
+    public async Task SendTracksAsync(IReadOnlyList<Track> tracks)
     {
         if (tracks.Count == 0) return;
         if (SendBlockedReason is { } why) { MessageBox.Show($"Can't send to the phone: {why}.", "Send to phone"); return; }
@@ -422,6 +582,10 @@ public partial class TransferViewModel : ObservableObject
             }
             else if (outcome.Status == JobStatus.Completed)
             {
+                // Sent picks leave the queue, also after a resume. Until a job completes they stay: a new Replace run
+                // started instead of resuming would delete what was sent and needs them again.
+                var sent = await Task.Run(() => _main.Journal.GetItems(jobId).Where(i => i.Status == ItemStatus.Done).Select(i => i.LocalPath).ToList());
+                _queue.Remove(sent);
                 if (_main.Settings.MediaScanAfterTransfer && job != null)
                 {
                     try
@@ -512,7 +676,7 @@ public partial class TransferViewModel : ObservableObject
         if (SelectedProfile is not { } p) return;
         var include = p.IncludeGenres.ToHashSet(StringComparer.OrdinalIgnoreCase);
         var exclude = p.ExcludeGenres.ToHashSet(StringComparer.OrdinalIgnoreCase);
-        _main.SetGenreStates(g => include.Contains(g.Key) ? GenreState.Include : exclude.Contains(g.Key) ? GenreState.Exclude : GenreState.Neutral);
+        Genres.Set(g => include.Contains(g.Key) ? GenreState.Include : exclude.Contains(g.Key) ? GenreState.Exclude : GenreState.Neutral);
         _main.Quotas.Clear();
         foreach (var q in p.Quotas) _main.Quotas.Add(new QuotaItem { Artist = q.Artist, Count = q.Count });
         _main.SaveQuotas();

@@ -12,29 +12,6 @@ using PhoneFiller.Core.Transfer;
 
 namespace PhoneFiller.App.ViewModels;
 
-public enum GenreState { Neutral, Include, Exclude }
-
-public partial class GenreFacet(string key, string name, int count, Action changed) : ObservableObject
-{
-    public string Key { get; } = key;
-    public string Name { get; } = name;
-    public int Count { get; } = count;
-
-    [ObservableProperty] private GenreState _state;
-
-    public string Marker => State switch { GenreState.Include => "✓", GenreState.Exclude => "✕", _ => "" };
-
-    partial void OnStateChanged(GenreState value)
-    {
-        OnPropertyChanged(nameof(Marker));
-        changed();
-    }
-
-    /// <summary>Click cycles: neutral → include → exclude → neutral.</summary>
-    [RelayCommand]
-    private void Cycle() => State = State switch { GenreState.Neutral => GenreState.Include, GenreState.Include => GenreState.Exclude, _ => GenreState.Neutral };
-}
-
 public partial class QuotaItem : ObservableObject
 {
     [ObservableProperty] private string _artist = "";
@@ -56,7 +33,6 @@ public partial class MainViewModel : ObservableObject
     public SettingsViewModel SettingsPage { get; }
 
     public List<Track> Tracks { get; private set; } = [];
-    public ObservableCollection<GenreFacet> Genres { get; } = [];
     public ObservableCollection<QuotaItem> Quotas { get; } = [];
 
     public ObservableCollection<DeviceInfo> Devices { get; } = [];
@@ -77,11 +53,8 @@ public partial class MainViewModel : ObservableObject
     [ObservableProperty] private TransferJob? _resumeJob;
     [ObservableProperty] private string _resumeText = "";
 
-    public event Action? GenreFilterChanged;
-
     private readonly DispatcherTimer _pollTimer;
     private bool _polling;
-    private bool _suppressGenreEvents;
 
     private readonly AdbClient _adb = new();
 
@@ -166,12 +139,11 @@ public partial class MainViewModel : ObservableObject
         Tracks = await Task.Run(LibraryDb.LoadAll);
         RebuildGenres();
         Library.OnLibraryLoaded();
+        Transfer.OnLibraryLoaded();
     }
 
     private void RebuildGenres()
     {
-        var include = new HashSet<string>(Settings.Current.IncludeGenres.Select(GenreUtil.Key));
-        var exclude = new HashSet<string>(Settings.Current.ExcludeGenres.Select(GenreUtil.Key));
         var counts = new Dictionary<string, (string Name, int Count)>();
         foreach (var t in Tracks)
         {
@@ -183,46 +155,10 @@ public partial class MainViewModel : ObservableObject
                 counts[k] = counts.TryGetValue(k, out var c) ? (c.Name, c.Count + 1) : (n, 1);
             }
         }
-        _suppressGenreEvents = true;
-        Genres.Clear();
-        foreach (var (k, v) in counts.OrderByDescending(kv => kv.Value.Count).ThenBy(kv => kv.Key))
-            Genres.Add(new GenreFacet(k, v.Name, v.Count, OnGenreStateChanged)
-            {
-                State = include.Contains(k) ? GenreState.Include : exclude.Contains(k) ? GenreState.Exclude : GenreState.Neutral,
-            });
-        _suppressGenreEvents = false;
-    }
-
-    private void OnGenreStateChanged()
-    {
-        if (_suppressGenreEvents) return;
-        Settings.Current.IncludeGenres = Genres.Where(g => g.State == GenreState.Include).Select(g => g.Key).ToList();
-        Settings.Current.ExcludeGenres = Genres.Where(g => g.State == GenreState.Exclude).Select(g => g.Key).ToList();
-        SaveSettings();
-        GenreFilterChanged?.Invoke();
-    }
-
-    /// <summary>Sets several genre states with one refresh.</summary>
-    public void SetGenreStates(Func<GenreFacet, GenreState?> change)
-    {
-        _suppressGenreEvents = true;
-        foreach (var g in Genres)
-            if (change(g) is { } s) g.State = s;
-        _suppressGenreEvents = false;
-        OnGenreStateChanged();
-    }
-
-    public GenreFilter CurrentGenreFilter() => GenreFilter.From(Settings.Current.IncludeGenres, Settings.Current.ExcludeGenres);
-
-    public string GenreSummary()
-    {
-        var inc = Genres.Where(g => g.State == GenreState.Include).Select(g => g.Name).ToList();
-        var exc = Genres.Where(g => g.State == GenreState.Exclude).Select(g => g.Name).ToList();
-        if (inc.Count == 0 && exc.Count == 0) return "All genres";
-        var parts = new List<string>();
-        if (inc.Count > 0) parts.Add("Only: " + string.Join(", ", inc));
-        if (exc.Count > 0) parts.Add("Excluding: " + string.Join(", ", exc));
-        return string.Join("   ·   ", parts);
+        var genres = counts.OrderByDescending(kv => kv.Value.Count).ThenBy(kv => kv.Key)
+            .Select(kv => (kv.Key, kv.Value.Name, kv.Value.Count)).ToList();
+        Library.Genres.Rebuild(genres);
+        Transfer.Genres.Rebuild(genres);
     }
 
     public void AddQuota(string artist, int count = 5)

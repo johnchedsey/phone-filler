@@ -25,8 +25,14 @@ Windows desktop app that indexes a large PC music library (50k+ tracks, mixed fo
   - A protected folder **may sit inside the target** (the user's setup: target `Music`, protected `Music/!Music`). Replace
     then deletes everything in the target except the protected folders (`TransferEngine.ClearTargetAsync` walks down only
     the folders that lead to one). The target itself may not be, or be inside, a protected folder.
-- **Selection is purely random** (no "recently sent" weighting). It is seeded, and the seed is shown so a run can be
-  reproduced.
+- **The transfer queue has three parts, in this order** (also the sending order; `TrackSource`):
+  1. **Picked**: added by hand from the Library ("Add to transfer queue"). They ignore the genre filter. They may exceed
+     Max data (with a warning, and then nothing is added after them) but never the phone's free space.
+  2. **Artist**: "Include x number of tracks from these artists". Picked tracks count towards the number.
+  3. **Random**: fills the rest. Reroll changes only this part; the artist tracks have their own seed and 🎲 button.
+- **The random part is purely random** (no "recently sent" weighting). Both seeds are shown so a run can be reproduced.
+- **Two separate genre filters.** The Library's only changes what is shown there (`AppSettings.LibraryIncludeGenres` /
+  `LibraryExcludeGenres`). The Transfer page's decides the artist and random tracks (`Current`, saved in profiles).
 - **Explorer right-click menu: classic menu only.** The user chose this over the Windows 11 top-level menu, which needs a
   signed sparse package plus an in-proc COM DLL.
   - "Send to phone" appears on audio files and "Send album to phone" on folders (folders are searched recursively).
@@ -123,10 +129,14 @@ dotnet publish src/PhoneFiller.App -c Release -r win-x64 --self-contained -p:Pub
         own spelling. Use `IsSame`/`IsSameOrInside` rather than comparing strings.
       - `SanitizeSegment` shortens names to 120 characters and 240 UTF-8 bytes (Android allows 255 bytes).
       - `VolumeOf` gives the volume to read free space from: the target may be on an SD card.
-  - `Selection/SelectionEngine`: a pure function (request → plan). It filters, builds units (track or album, with album
-    genre = majority genre), fills artist quotas first, then shuffles with the seed and fills up to the cap. Phone paths are
+  - `Selection/SelectionEngine`: a pure function (request → plan). It takes `Picked` tracks first (limited by `SpaceBytes`,
+    not `CapBytes`), then filters, builds units (track or album, with album genre = majority genre), fills artist quotas
+    (`ArtistSeed`), then shuffles with the seed and fills up to the cap. Phone paths are
     `<target>/<AlbumArtist>/<Album>/<file>`, made unique. Candidates are taken in path order, so a seed reproduces a run
     for the same library and phone contents whatever order the database returns.
+  - `Selection/TransferQueue`: the picked tracks' PC paths, saved to `<DataDir>\queue.json` on every change. Sent picks are
+    removed only when a job **completes** (`TransferViewModel.RunJobAsync`, also for resumed jobs): after an interrupted
+    Replace, a new Replace run would delete what was sent and needs those picks again.
   - `Selection/PlanStamp`: what a preview was built from (hardware id, target, protected set, mode, whether the phone was
     read). Start runs a plan only if `CannotStartReason(now)` is null; a preview made without a phone never runs.
   - `Transfer/`
@@ -153,7 +163,7 @@ dotnet publish src/PhoneFiller.App -c Release -r win-x64 --self-contained -p:Pub
       the protected folders.
     - `ValidateFolders` also refuses `Android/…` and the top-level system folders (`AppSettings.SystemFolders`: DCIM,
       Pictures, Download, …; not Music) as targets.
-- `src/PhoneFiller.App/`: WPF shell. `MainViewModel` owns the services, the shared genre facets and quotas, device polling
+- `src/PhoneFiller.App/`: WPF shell. `MainViewModel` owns the services, the artist quotas, device polling
   (every 3 s), and the resume banner. Pages: `Views/LibraryView`, `TransferView`, `DeviceView`, `SettingsView`, each with a
   matching `ViewModels/*ViewModel`.
   - WiFi auto-reconnect (`MainViewModel.TryReconnectWifiAsync`) runs from device polling when no phone is ready, at most
@@ -168,6 +178,10 @@ dotnet publish src/PhoneFiller.App -c Release -r win-x64 --self-contained -p:Pub
     generation counter. Transfers don't use the selection's guard: `TransferViewModel.CreateEngine(job.DeviceId)` builds
     an engine guarded by **that phone's** protected folders from settings (`MainViewModel.DeviceFor`/`ProtectedFor`).
   - A change of `HardwareId`, `TargetFolder` or `ProtectedFolders` invalidates the Transfer page's preview.
+  - `GenreFilterList` + `Views/GenreFilterView` are one genre list; the Library and Transfer view models each own one.
+  - `TransferViewModel.QueueRows` is what the queue grid shows: always the picks, plus the preview's artist and random
+    tracks. During a run it keeps showing the queue being sent. A change made while a preview is being built
+    (`_inputsVersion`) discards that preview.
   - `LibraryViewModel.Refresh` filters and sorts on the thread pool; only the newest result is shown.
 - **Tray and lifetime** (`App.xaml.cs`, `Tray/TrayIcon.cs`, `SingleInstance.cs`, `StartupRegistration.cs`):
   - `ShutdownMode=OnExplicitShutdown`. Closing the main window hides it to the tray (a one-time balloon, `TrayHintShown`).

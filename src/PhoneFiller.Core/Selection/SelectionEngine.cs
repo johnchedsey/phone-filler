@@ -6,14 +6,26 @@ namespace PhoneFiller.Core.Selection;
 public enum SelectionMode { Tracks, Albums }
 public enum TargetMode { Add, Replace }
 
+/// <summary>Why a track is in a plan. Plans are ordered this way too: picked, then artist, then random.</summary>
+public enum TrackSource { Picked, Artist, Random }
+
 public sealed record ArtistQuota(string Artist, int Count);
 
 public sealed class SelectionRequest
 {
     public required IReadOnlyList<Track> Tracks { get; init; }
     public required string TargetRoot { get; init; }
+    /// <summary>
+    /// Hand-picked tracks: always first, in this order, whatever the genre filter says. They may exceed
+    /// <see cref="CapBytes"/> (then nothing is added after them) but never <see cref="SpaceBytes"/>.
+    /// </summary>
+    public IReadOnlyList<Track> Picked { get; init; } = [];
+    /// <summary>What the phone can really take. A hard limit, unlike the user's <see cref="CapBytes"/>.</summary>
+    public long SpaceBytes { get; init; } = long.MaxValue;
     public long CapBytes { get; init; }
     public int Seed { get; init; }
+    /// <summary>Seed for the artist quotas, so the random part can be rerolled without changing them. Null = use <see cref="Seed"/>.</summary>
+    public int? ArtistSeed { get; init; }
     public SelectionMode Mode { get; init; } = SelectionMode.Tracks;
     public GenreFilter Genres { get; init; } = new();
     public IReadOnlyList<ArtistQuota> Quotas { get; init; } = [];
@@ -23,11 +35,15 @@ public sealed class SelectionRequest
     public DeviceIndex? ExistingTarget { get; init; }
 }
 
-public sealed record PlannedItem(Track Track, string RemotePath);
+public sealed record PlannedItem(Track Track, string RemotePath, TrackSource Source = TrackSource.Picked);
+
+/// <summary>A hand-picked track that a plan leaves out. <paramref name="OnPhone"/>: it is already there.</summary>
+public sealed record SkippedPick(Track Track, string Reason, bool OnPhone);
 
 public sealed class SelectionPlan
 {
     public required IReadOnlyList<PlannedItem> Items { get; init; }
+    public IReadOnlyList<SkippedPick> SkippedPicks { get; init; } = [];
     public long TotalBytes { get; init; }
     public long CapBytes { get; init; }
     public int Seed { get; init; }
@@ -36,7 +52,7 @@ public sealed class SelectionPlan
     public IReadOnlyList<string> Warnings { get; init; } = [];
 }
 
-/// <summary>Pure, deterministic (for a given seed) random selection under a size cap.</summary>
+/// <summary>Pure, deterministic (for given seeds) selection: picked tracks, then artist quotas, then a random fill up to the cap.</summary>
 public static class SelectionEngine
 {
     /// <summary>min(user cap, free − reserve [+ current target size when it will be cleared]).</summary>
@@ -57,8 +73,34 @@ public static class SelectionEngine
     public static SelectionPlan Plan(SelectionRequest r)
     {
         var rng = new Random(r.Seed);
+        var artistRng = r.ArtistSeed is { } artistSeed ? new Random(artistSeed) : rng;
         var warnings = new List<string>();
-        var cap = Math.Max(0, r.CapBytes);
+        var space = Math.Max(0, r.SpaceBytes);
+        var cap = Math.Min(Math.Max(0, r.CapBytes), space);
+
+        var chosen = new List<(Track Track, TrackSource Source)>();
+        long total = 0;
+
+        // 0. Hand-picked tracks come first. Only what is already on the phone, or can't fit on it, is left out.
+        var skippedPicks = new List<SkippedPick>();
+        var picked = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var t in r.Picked)
+        {
+            if (!picked.Add(t.Path)) continue;
+            if (r.Protected.Contains(t)) skippedPicks.Add(new SkippedPick(t, "already in a protected folder", OnPhone: true));
+            else if (r.ExistingTarget?.Contains(t) ?? false) skippedPicks.Add(new SkippedPick(t, "already in the target folder", OnPhone: true));
+            else if (t.Size > space - total) skippedPicks.Add(new SkippedPick(t, "doesn't fit in the phone's free space", OnPhone: false));
+            else
+            {
+                chosen.Add((t, TrackSource.Picked));
+                total += t.Size;
+            }
+        }
+        var noFit = skippedPicks.Count(p => !p.OnPhone);
+        if (noFit > 0) warnings.Add($"{noFit:N0} picked track(s) don't fit in the phone's free space and won't be sent.");
+        // The picks used up the size limit: they all stay, but nothing is added after them.
+        var filledByPicks = chosen.Count > 0 && total >= cap;
+        if (filledByPicks) warnings.Add("Your picked tracks reach the size limit, so no artist or random tracks were added.");
 
         // 1. Drop tracks already on the phone (protected folder always; target folder in Add mode). Tracks are taken in
         //    path order, not database order (which shifts as scans delete and insert rows), so a seed picks the same
@@ -67,6 +109,7 @@ public static class SelectionEngine
         var candidates = new List<Track>(r.Tracks.Count);
         foreach (var t in r.Tracks.OrderBy(t => t.Path, StringComparer.OrdinalIgnoreCase))
         {
+            if (picked.Contains(t.Path)) continue;
             if (r.Protected.Contains(t) || (r.ExistingTarget?.Contains(t) ?? false)) { dupes++; continue; }
             candidates.Add(t);
         }
@@ -89,31 +132,28 @@ public static class SelectionEngine
         }
         var eligibleTracks = units.Sum(u => u.Tracks.Count);
 
-        var chosen = new List<Track>();
-        long total = 0;
-
-        bool TryTake(Unit u)
+        bool TryTake(Unit u, TrackSource source)
         {
             if (u.Taken || total + u.Size > cap) return false;
             u.Taken = true;
             total += u.Size;
-            chosen.AddRange(u.Tracks);
+            chosen.AddRange(u.Tracks.Select(t => (t, source)));
             return true;
         }
 
-        // 3. Artist quotas first.
-        foreach (var q in r.Quotas.Where(q => q.Count > 0 && !string.IsNullOrWhiteSpace(q.Artist)))
+        // 3. Artist quotas. Picked tracks by the artist count towards the number.
+        foreach (var q in r.Quotas.Where(q => !filledByPicks && q.Count > 0 && !string.IsNullOrWhiteSpace(q.Artist)))
         {
             var pool = units.Where(u => !u.Taken && u.MatchesArtist(q.Artist)).ToArray();
-            rng.Shuffle(pool);
-            int got = 0;
+            artistRng.Shuffle(pool);
+            int got = chosen.Count(c => c.Source == TrackSource.Picked && c.Track.MatchesArtist(q.Artist));
             foreach (var u in pool)
             {
                 if (got >= q.Count) break;
-                if (TryTake(u)) got += u.Tracks.Count(t => t.MatchesArtist(q.Artist));
+                if (TryTake(u, TrackSource.Artist)) got += u.Tracks.Count(t => t.MatchesArtist(q.Artist));
             }
             if (got < q.Count)
-                warnings.Add(pool.Length == 0
+                warnings.Add(pool.Length == 0 && got == 0
                     ? $"No eligible tracks for artist '{q.Artist}' (check genre filter / already on phone)."
                     : $"Only {got} of {q.Count} tracks for '{q.Artist}' fit or were available.");
         }
@@ -126,19 +166,20 @@ public static class SelectionEngine
         foreach (var u in rest)
         {
             if (total >= cap) break;
-            if (TryTake(u)) { skipStreak = 0; continue; }
+            if (TryTake(u, TrackSource.Random)) { skipStreak = 0; continue; }
             if (++skipStreak >= 200 && cap - total < nearlyFull) break;
         }
 
         // 5. Remote paths: <target>/<AlbumArtist>/<Album>/<file>, never colliding with each other or existing files.
         var used = new HashSet<string>(r.ExistingTarget?.Paths ?? [], StringComparer.OrdinalIgnoreCase);
-        var items = chosen.Select(t => new PlannedItem(t, BuildRemotePath(r.TargetRoot, t, used, r.Protected.Roots))).ToList();
+        var items = chosen.Select(c => new PlannedItem(c.Track, BuildRemotePath(r.TargetRoot, c.Track, used, r.Protected.Roots), c.Source)).ToList();
 
         if (items.Count == 0) warnings.Add(eligibleTracks == 0 ? "No tracks match the current filters." : "Nothing fits under the size cap.");
 
         return new SelectionPlan
         {
             Items = items,
+            SkippedPicks = skippedPicks,
             TotalBytes = total,
             CapBytes = cap,
             Seed = r.Seed,

@@ -126,6 +126,9 @@ public partial class LibraryView : UserControl
             return;
         }
         UpdateSendMenuItem();
+        var n = TrackGrid.SelectedItems.Count;
+        QueueMenuItem.Header = n <= 1 ? "Add to transfer queue" : $"Add {n:N0} tracks to transfer queue";
+        QueueMenuItem.IsEnabled = n > 0;
     }
 
     /// <summary>"Send to phone" / "Send 12 tracks to phone", greyed out with the reason when it can't run.</summary>

@@ -13,6 +13,8 @@ public static class AppPaths
 
     public static string DatabaseFile => Path.Combine(DataDir, "library.db");
     public static string SettingsFile => Path.Combine(DataDir, "settings.json");
+    /// <summary>The hand-picked part of the transfer queue (<see cref="Selection.TransferQueue"/>).</summary>
+    public static string QueueFile => Path.Combine(DataDir, "queue.json");
     public static string LogFile => Path.Combine(DataDir, "phonefiller.log");
     /// <summary>Per-phone transfer leases (<see cref="Transfer.DeviceLease"/>).</summary>
     public static string LocksDir => Path.Combine(DataDir, "locks");

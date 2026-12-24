@@ -10,10 +10,13 @@ public static class RemotePath
     /// <summary>Android allows 255 UTF-8 bytes per name; this leaves room for " (2)" and ".partial".</summary>
     private const int MaxSegmentBytes = 240;
 
-    /// <summary>Canonical form: forward slashes, no trailing slash, aliases (/sdcard etc.) mapped to /storage/emulated/0.</summary>
+    /// <summary>
+    /// Canonical form: forward slashes, no trailing slash, aliases (/sdcard etc.) mapped to /storage/emulated/0. A space at
+    /// the end stays: on the phone "Live " and "Live" are two folders. Trim what the user types before calling this.
+    /// </summary>
     public static string Normalize(string path)
     {
-        var p = path.Replace('\\', '/').Trim();
+        var p = path.Replace('\\', '/').TrimStart();
         while (p.Contains("//")) p = p.Replace("//", "/");
         if (p.Length > 1) p = p.TrimEnd('/');
         foreach (var alias in new[] { "/sdcard", "/storage/self/primary", "/mnt/sdcard" })

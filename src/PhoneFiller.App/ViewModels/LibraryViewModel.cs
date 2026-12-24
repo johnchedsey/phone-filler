@@ -85,9 +85,9 @@ public partial class LibraryViewModel : ObservableObject
 
     public void OnLibraryLoaded()
     {
-        var byArtist = _main.Tracks.GroupBy(t => t.EffectiveAlbumArtist, StringComparer.OrdinalIgnoreCase);
+        var byArtist = _main.Tracks.GroupBy(t => t.ListArtist, StringComparer.OrdinalIgnoreCase);
         _allArtists = byArtist
-            .Select(g => new ArtistFacet(g.First().EffectiveAlbumArtist, g.Select(t => t.AlbumKey).Distinct().Count(), g.Count()))
+            .Select(g => new ArtistFacet(g.First().ListArtist, g.Select(t => t.AlbumKey).Distinct().Count(), g.Count()))
             .OrderBy(a => SortName(a.Name), StringComparer.OrdinalIgnoreCase)
             .ToList();
         // Automatic reloads must not lose the user's place: keep artist/album selection (search, sort, genres live elsewhere).
@@ -172,7 +172,7 @@ public partial class LibraryViewModel : ObservableObject
 
     partial void OnSelectedArtistChanged(ArtistFacet? value)
     {
-        Albums = value == null ? [] : _main.Tracks.Where(t => t.MatchesArtist(value.Name))
+        Albums = value == null ? [] : _main.Tracks.Where(t => IsBy(t, value.Name))
             .GroupBy(t => t.AlbumKey)
             .Select(g => new AlbumFacet(g.Key, g.First().Album, g.Max(t => t.Year), g.Count()))
             .OrderBy(a => a.Year).ThenBy(a => a.Name, StringComparer.OrdinalIgnoreCase)
@@ -180,6 +180,8 @@ public partial class LibraryViewModel : ObservableObject
         SelectedAlbum = null;
         Refresh();
     }
+
+    private static bool IsBy(Track t, string artist) => t.ListArtist.Equals(artist, StringComparison.OrdinalIgnoreCase);
 
     private void FilterArtists()
     {
@@ -238,7 +240,7 @@ public partial class LibraryViewModel : ObservableObject
             {
                 IEnumerable<Track> q = tracks;
                 if (!genre.IsEmpty) q = q.Where(t => genre.Passes(t.GenreKeys));
-                if (artist != null) q = q.Where(t => t.MatchesArtist(artist));
+                if (artist != null) q = q.Where(t => IsBy(t, artist));
                 if (album != null) q = q.Where(t => t.AlbumKey == album);
                 if (tokens.Length > 0) q = q.Where(t => tokens.All(t.SearchText.Contains));
                 var list = ApplySortKeys(q, sortKeys).ToList();
@@ -363,7 +365,7 @@ public partial class LibraryViewModel : ObservableObject
     {
         if (t == null) return;
         ArtistFilter = "";
-        SelectedArtist = _allArtists.FirstOrDefault(a => a.Name.Equals(t.EffectiveAlbumArtist, StringComparison.OrdinalIgnoreCase));
+        SelectedArtist = _allArtists.FirstOrDefault(a => a.Name.Equals(t.ListArtist, StringComparison.OrdinalIgnoreCase));
     }
 
     [RelayCommand]

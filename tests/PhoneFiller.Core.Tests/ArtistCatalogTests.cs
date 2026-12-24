@@ -30,10 +30,23 @@ public class ArtistCatalogTests
         var c = Catalog();
         Assert.Equal("Miles Davis", c.PickRandom(GenreFilter.From(["Jazz"], null), [], new Random(1)));
         Assert.Null(c.PickRandom(GenreFilter.From(["Jazz"], null), ["miles davis"], new Random(1)));
-        Assert.Null(c.PickRandom(GenreFilter.From(["Pop"], null), [], new Random(1))); // only Various Artists there
+        Assert.Equal("Guest", c.PickRandom(GenreFilter.From(["Pop"], null), [], new Random(1))); // not "Various Artists"
 
         var listed = new List<string>();
         while (c.PickRandom(new GenreFilter(), listed, new Random(5)) is { } a) listed.Add(a);
-        Assert.Equal(4, listed.Count);
+        Assert.Equal(5, listed.Count);
+    }
+
+    [Fact]
+    public void Album_artist_names_are_only_used_when_the_artist_tag_is_empty()
+    {
+        var c = new ArtistCatalog([T("The Bats", albumArtist: "MR0072-2"), T("", albumArtist: "Solo"), T("Various Artists", "Pop")]);
+        Assert.Empty(c.Search("MR0072"));
+        Assert.Equal(1, Assert.Single(c.Search("The Bats")).Tracks);
+        Assert.Single(c.Search("Solo"));
+
+        var listed = new List<string>();
+        while (c.PickRandom(new GenreFilter(), listed, new Random(5)) is { } a) listed.Add(a);
+        Assert.Equal(["Solo", "The Bats"], listed.Order());
     }
 }

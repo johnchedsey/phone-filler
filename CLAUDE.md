@@ -44,6 +44,14 @@ Windows desktop app that indexes a large PC music library (50k+ tracks, mixed fo
   - Because classic verbs can't change their label by selection count, there is one wording for one file or many.
   - Quick sends go to the **target folder**. They skip tracks already in the protected or target folder and never overwrite.
 
+- **Managing files on the phone (Phone page) works only inside the target folder**; everywhere else is browse-only (except
+  "New folder here", needed to create a target). Deletes are permanent, after a prompt with counts and size (default No).
+  No trash folder: the user chose this on 2026-12-24.
+
+- **The Library's Artists list, the Transfer page's artist search and "🎲 Random artist" go by the Artist tag**, not Album Artist (`Track.ListArtist`; the album artist only when
+  Artist is empty). Clicking a name in the Library shows exactly the tracks it counts. An artist line on the Transfer page
+  still draws from tracks where either tag matches (`Track.MatchesArtist`).
+
 - **The library keeps itself up to date.** The app runs in the tray and starts with Windows (with a toggle in Settings).
   Changes are reported only by a quiet status line on the Library page ("Auto-updated 2 min ago: +14 added, −3 removed"),
   with no pop-ups.
@@ -127,9 +135,15 @@ dotnet publish src/PhoneFiller.App -c Release -r win-x64 --self-contained -p:Pub
       or above one, any delete of a storage root (`RemotePath.IsStorageRoot`, including `/storage/emulated/10` and SD card
       roots), and any path with a `.` or `..` segment (the phone's shell would resolve it; `Normalize` doesn't).
     - `ProtectedPaths`: `Covering`, `Inside`, `ContainsProtected` for a set of protected folders.
+    - `PhoneFileManager`: rename, move and delete for the Phone page. `BlockedReason` is the single rule (strictly inside the
+      target; not in, equal to or containing a protected folder); a batch with a refused item is refused whole. Holds the
+      `DeviceLease`, has timeouts, never overwrites, and stops the batch if the phone is gone (`NotTried`). A rename that only
+      changes case or accents goes through a temporary name, because Android sees both names as the same file.
     - `DeviceIndex`: dedup keys for one or more phone folders. `LoadAsync` indexes the target and the protected folders,
       leaving nested protected files out of the target index (so Replace doesn't count them as freed space).
     - `RemotePath`: normalizes `/sdcard` and other aliases, does case-insensitive containment checks, sanitizes names.
+      - A space at the end of a name is kept ("Live " and "Live" are two folders). Only `ProtectedPaths` ignores it, so
+        both count as protected.
       - Comparisons ignore how accents are encoded (`Compose`, NFC), as Android does. Paths sent to the phone keep their
         own spelling. Use `IsSame`/`IsSameOrInside` rather than comparing strings.
       - `SanitizeSegment` shortens names to 120 characters and 240 UTF-8 bytes (Android allows 255 bytes).
@@ -183,6 +197,9 @@ dotnet publish src/PhoneFiller.App -c Release -r win-x64 --self-contained -p:Pub
     to `PairedPhones`.
   - The Phone page's WiFi card is three steps (`DeviceView.xaml`): the QR code (QRCoder, MIT), plus expanders for code
     pairing and manual connect, and a separate "Switch this phone to WiFi" card.
+  - `DeviceViewModel.Manage.cs` drives those actions. It captures phone, target and rows before any prompt, and drops the
+    Transfer preview afterwards (`OnPhoneFilesChanged`).
+  - The Phone page's right-hand panel can be hidden (`ToggleInfoPanel`); the choice is saved in `AppSettings.ShowPhoneInfoPanel`.
   - `MainViewModel` also owns the `LibraryService`. While the window is hidden, device polling stops and library changes only
     mark the view dirty; it reloads when the window is shown again.
   - Device selection (`OnDeviceSelectedAsync`) clears the previous phone's folders at once and drops stale results with a
@@ -260,10 +277,25 @@ dotnet publish src/PhoneFiller.App -c Release -r win-x64 --self-contained -p:Pub
   `RunJobAsync(resetTargetChoice: false)`, so the Transfer page's Replace/Add choice is left alone. The menu label shows
   the selection count and, when greyed out, why (`SendBlockedReason`); it's set in `LibraryView.Grid_ContextMenuOpening`.
   Progress and the result show in a strip under the grid. More than 100 tracks asks for confirmation first.
+- **Colours** live only in `Themes/Light.xaml` and `Themes/Dark.xaml` (same keys in both). Use them with `DynamicResource`, never a
+  literal colour or `StaticResource`, or the control won't follow a theme change. `Themes/Controls.xaml` replaces the WPF
+  templates that have fixed light colours; a new kind of control needs a look in dark mode. `ThemeManager` swaps the
+  dictionaries and the title bars, and follows Windows for `AppTheme.System` (the default). The pairing QR code keeps a white
+  background, or phones can't scan it. Message boxes and the tray menu are drawn by Windows and stay light.
+- **Accessibility (WCAG 2.2 AA)**: text needs 4.5:1; control borders, icons and the focus ring need 3:1. `ThemeContrastTests`
+  checks the colour pairs in both themes, so add a new pair there. Every action needs a keyboard way.
+  - `KeyboardSupport`: Tab leaves a `DataGrid` instead of walking its cells; a button that greys out while it works gets the
+    focus back; `KeepPlace` (call it before replacing a grid's rows) and `FocusRow` stop focus being lost after a refresh.
+  - The focus rings are in `Themes/Controls.xaml`. A local style for a list row or list must be `BasedOn` the implicit one,
+    or it loses them.
+  - `DockPanel` puts right- and bottom-docked controls first in the markup, so Tab would visit them first: set
+    `KeyboardNavigation.TabNavigation="Local"` and `TabIndex`.
+  - Boxes without a linked label, symbol-only buttons and rows bound to objects need `AutomationProperties.Name`.
 - Library grid with 50k+ rows:
   - Sorting is done in the VM with LINQ (`LibraryView.Grid_Sorting` sets `e.Handled`); WPF's own sorting is too slow.
   - Row virtualization stays on.
-  - Columns can be hidden from the **Columns ▾** button or by right-clicking a column heading (`LibraryView.BuildColumnMenu`).
+  - Columns can be hidden from the **Columns ▾** button or by right-clicking a column heading (`Views/ColumnChooser`,
+    shared with the Transfer page's queue grid, which saves to `HiddenQueueColumns`).
     Hidden columns are saved in `AppSettings.HiddenLibraryColumns`, keyed by each column's `SortMemberPath`, so a new
     column needs a unique one. At least one column always stays visible.
   - **Column virtualization is off and columns have fixed widths.** With a star column, or with column virtualization on,

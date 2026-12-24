@@ -9,6 +9,18 @@
         <StackPanel Margin="10" MaxWidth="820" HorizontalAlignment="Left">
             <Border Style="{StaticResource Card}">
                 <StackPanel>
+                    <TextBlock Text="Appearance" Style="{StaticResource SectionHeader}" Margin="0,0,0,6"/>
+                    <StackPanel Orientation="Horizontal">
+                        <RadioButton GroupName="Theme" Content="Match Windows" IsChecked="{Binding IsSystemTheme}" Margin="0,0,18,0"
+                                     ToolTip="Follows the app mode in Windows Settings → Personalization → Colors"/>
+                        <RadioButton GroupName="Theme" Content="Light" IsChecked="{Binding IsLightTheme}" Margin="0,0,18,0"/>
+                        <RadioButton GroupName="Theme" Content="Dark" IsChecked="{Binding IsDarkTheme}"/>
+                    </StackPanel>
+                </StackPanel>
+            </Border>
+
+            <Border Style="{StaticResource Card}">
+                <StackPanel>
                     <TextBlock Text="Music library folders" Style="{StaticResource SectionHeader}" Margin="0,0,0,6"/>
                     <ListBox ItemsSource="{Binding LibraryRoots}" SelectedItem="{Binding SelectedRoot}" MinHeight="80" MaxHeight="200" FontFamily="Consolas"/>
                     <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
@@ -17,7 +29,7 @@
                         <Button Content="Scan now" Style="{StaticResource PrimaryButton}" Command="{Binding ScanNowCommand}"/>
                     </StackPanel>
                     <TextBlock Text="File types" Style="{StaticResource SectionHeader}"/>
-                    <TextBox Text="{Binding Extensions, UpdateSourceTrigger=LostFocus}"/>
+                    <TextBox AutomationProperties.Name="File types" Text="{Binding Extensions, UpdateSourceTrigger=LostFocus}"/>
                     <TextBlock Style="{StaticResource Hint}" Text="Comma separated. The library is rescanned automatically after a change." Margin="0,2,0,0"/>
                     <TextBlock Text="Keeping the library up to date" Style="{StaticResource SectionHeader}"/>
                     <CheckBox Content="Watch library folders for changes" IsChecked="{Binding WatchLibrary}"/>
@@ -34,9 +46,9 @@
                 <StackPanel>
                     <TextBlock Text="Android tools (adb)" Style="{StaticResource SectionHeader}" Margin="0,0,0,6"/>
                     <TextBlock Text="{Binding AdbStatus}" TextWrapping="Wrap" Margin="0,0,0,6"/>
-                    <DockPanel Margin="0,0,0,6">
+                    <DockPanel Margin="0,0,0,6" KeyboardNavigation.TabNavigation="Local">
                         <Button DockPanel.Dock="Right" Content="Browse…" Command="{Binding BrowseAdbCommand}" Margin="6,0,0,0"/>
-                        <TextBox Text="{Binding AdbPath, UpdateSourceTrigger=LostFocus}" ToolTip="Leave empty to auto-detect"/>
+                        <TextBox TabIndex="1" AutomationProperties.Name="Path to adb" Text="{Binding AdbPath, UpdateSourceTrigger=LostFocus}" ToolTip="Leave empty to auto-detect"/>
                     </DockPanel>
                     <StackPanel Orientation="Horizontal">
                         <Button Content="Download platform-tools from Google" Command="{Binding DownloadAdbCommand}"/>
@@ -52,7 +64,7 @@
                     <TextBlock Text="Transfers" Style="{StaticResource SectionHeader}" Margin="0,0,0,6"/>
                     <StackPanel Orientation="Horizontal">
                         <TextBlock Text="Always leave free on the phone:" VerticalAlignment="Center" Margin="0,0,6,0"/>
-                        <TextBox Text="{Binding ReserveGb, UpdateSourceTrigger=LostFocus}" Width="60"/>
+                        <TextBox AutomationProperties.Name="Gigabytes to leave free on the phone" Text="{Binding ReserveGb, UpdateSourceTrigger=LostFocus}" Width="60"/>
                         <TextBlock Text=" GB" VerticalAlignment="Center"/>
                     </StackPanel>
                     <CheckBox Content="Ask the phone to scan for new music when a transfer finishes" IsChecked="{Binding MediaScan}" Margin="0,8,0,0"/>

@@ -45,6 +45,9 @@ public sealed record WindowBounds(int Left, int Top, int Right, int Bottom, bool
     public bool IsUsable => Right - Left >= 200 && Bottom - Top >= 150;
 }
 
+/// <summary>Light or dark mode; System follows the Windows setting.</summary>
+public enum AppTheme { System, Light, Dark }
+
 public sealed class AppSettings
 {
     public static readonly string[] DefaultExtensions = ["mp3", "flac", "m4a", "aac", "ogg", "opus", "wav", "wma"];
@@ -63,8 +66,13 @@ public sealed class AppSettings
     public bool TrayHintShown { get; set; }
     /// <summary>Main window position and size from the last time it was closed; null = default centred size.</summary>
     public WindowBounds? MainWindow { get; set; }
+    public AppTheme Theme { get; set; } = AppTheme.System;
     /// <summary>Library grid columns the user hid, by sort field (e.g. "Path", "Bitrate"). Empty = all shown.</summary>
     public List<string> HiddenLibraryColumns { get; set; } = [];
+    /// <summary>The same for the Transfer page's queue.</summary>
+    public List<string> HiddenQueueColumns { get; set; } = [];
+    /// <summary>The Phone page's right-hand panel (current folders, USB and WiFi setup) is shown.</summary>
+    public bool ShowPhoneInfoPanel { get; set; } = true;
     /// <summary>The Library page's own genre filter. It only changes what is shown there; transfers use <see cref="Current"/>.</summary>
     public List<string> LibraryIncludeGenres { get; set; } = [];
     public List<string> LibraryExcludeGenres { get; set; } = [];

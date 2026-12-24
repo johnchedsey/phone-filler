@@ -21,24 +21,24 @@
                         <Style TargetType="Border" BasedOn="{StaticResource Card}">
                             <Style.Triggers>
                                 <DataTrigger Binding="{Binding TargetModeChosen}" Value="False">
-                                    <Setter Property="BorderBrush" Value="#F59E0B"/>
-                                    <Setter Property="Background" Value="#FFFBEB"/>
+                                    <Setter Property="BorderBrush" Value="{DynamicResource BannerBorder}"/>
+                                    <Setter Property="Background" Value="{DynamicResource AttentionBg}"/>
                                 </DataTrigger>
                             </Style.Triggers>
                         </Style>
                     </Border.Style>
                     <StackPanel>
                         <TextBlock Text="Phone folders" Style="{StaticResource SectionHeader}" Margin="0,0,0,4"/>
-                        <TextBlock Text="Target (the queue is copied here)" Foreground="{StaticResource Muted}"/>
+                        <TextBlock Text="Target (the queue is copied here)" Foreground="{DynamicResource Muted}"/>
                         <TextBlock Text="{Binding Main.TargetFolder, TargetNullValue='— not set (Phone page) —'}" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,0,0,6"/>
-                        <TextBlock Text="🔒 Protected (never touched; their songs are skipped)" Foreground="{StaticResource Muted}"/>
+                        <TextBlock Text="🔒 Protected (never touched; their songs are skipped)" Foreground="{DynamicResource Muted}"/>
                         <TextBlock Text="— none —" FontWeight="SemiBold"
                                    Visibility="{Binding Main.HasProtectedFolders, Converter={StaticResource InvBoolToVis}}"/>
                         <ItemsControl ItemsSource="{Binding Main.ProtectedFolders}">
                             <ItemsControl.ItemTemplate>
                                 <DataTemplate>
                                     <DockPanel>
-                                        <TextBlock Text="🔒" Foreground="#B45309" Width="20"/>
+                                        <TextBlock Text="🔒" Foreground="{DynamicResource Warn}" Width="20"/>
                                         <TextBlock Text="{Binding}" FontWeight="SemiBold" TextWrapping="Wrap"/>
                                     </DockPanel>
                                 </DataTemplate>
@@ -46,7 +46,7 @@
                         </ItemsControl>
 
                         <TextBlock Text="This run: what about the current target folder?" Style="{StaticResource SectionHeader}"/>
-                        <TextBlock Text="Choose one to unlock the rest of this page." Foreground="#B45309" Margin="0,0,0,4"
+                        <TextBlock Text="Choose one to unlock the rest of this page." Foreground="{DynamicResource Warn}" Margin="0,0,0,4"
                                    Visibility="{Binding TargetModeChosen, Converter={StaticResource InvBoolToVis}}"/>
                         <RadioButton GroupName="TargetMode" IsChecked="{Binding AddMode}" Margin="0,2">
                             <TextBlock TextWrapping="Wrap"><Bold>Add</Bold> — keep what's there, top up with new tracks</TextBlock>
@@ -64,12 +64,12 @@
                             <TextBlock Text="Selection" Style="{StaticResource SectionHeader}" Margin="0,0,0,4"/>
                             <DockPanel Margin="0,0,0,6">
                                 <TextBlock Text="Max data" VerticalAlignment="Center" Width="80"/>
-                                <TextBlock DockPanel.Dock="Right" VerticalAlignment="Center" Foreground="{StaticResource Muted}" Margin="6,0,0,0"
+                                <TextBlock DockPanel.Dock="Right" VerticalAlignment="Center" Foreground="{DynamicResource Muted}" Margin="6,0,0,0"
                                            Text="{Binding Main.FreeText}"/>
-                                <TextBox Text="{Binding CapGb, UpdateSourceTrigger=LostFocus, StringFormat=0.##}" Width="70" HorizontalAlignment="Left"/>
+                                <TextBox AutomationProperties.Name="Max data in GB" Text="{Binding CapGb, UpdateSourceTrigger=LostFocus, StringFormat=0.##}" Width="70" HorizontalAlignment="Left"/>
                                 <TextBlock Text=" GB" VerticalAlignment="Center"/>
                             </DockPanel>
-                            <Slider Minimum="1" Maximum="1024" Value="{Binding CapGb}" IsSnapToTickEnabled="True" TickFrequency="1" Margin="0,0,0,8"/>
+                            <Slider AutomationProperties.Name="Max data in GB" Minimum="1" Maximum="1024" Value="{Binding CapGb}" IsSnapToTickEnabled="True" TickFrequency="1" Margin="0,0,0,8"/>
                             <StackPanel Orientation="Horizontal" Margin="0,0,0,4">
                                 <TextBlock Text="Random fill" Width="80" VerticalAlignment="Center"/>
                                 <RadioButton Content="Single tracks" IsChecked="{Binding AlbumMode, Converter={x:Static vm:Inverters.Bool}}" Margin="0,0,14,0"/>
@@ -80,24 +80,38 @@
 
                     <Border Style="{StaticResource Card}">
                         <StackPanel>
-                            <TextBlock Text="Include tracks from these artists" Style="{StaticResource SectionHeader}" Margin="0,0,0,4"/>
+                            <DockPanel Margin="0,0,0,4">
+                                <Button DockPanel.Dock="Right" Content="Clear all" Command="{Binding ClearAllArtistsCommand}" Margin="6,0,0,0"
+                                        ToolTip="Remove every artist from this list, and their tracks from the queue. Undo brings them back.">
+                                    <Button.Style>
+                                        <Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding Quotas.Count}" Value="0">
+                                                    <Setter Property="IsEnabled" Value="False"/>
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </Button.Style>
+                                </Button>
+                                <TextBlock Text="Include tracks from these artists" Style="{StaticResource SectionHeader}" Margin="0" VerticalAlignment="Center"/>
+                            </DockPanel>
                             <TextBlock Style="{StaticResource Hint}" Margin="0,0,0,8"
                                        Text="They go after your picked tracks, which count towards the number. Always single tracks, even when the random fill uses whole albums."/>
 
-                            <ScrollViewer VerticalScrollBarVisibility="Auto" MaxHeight="230">
+                            <ScrollViewer x:Name="ArtistScroller" VerticalScrollBarVisibility="Auto" MaxHeight="230">
                                 <ItemsControl x:Name="ArtistList" ItemsSource="{Binding Quotas}">
                                     <ItemsControl.ItemTemplate>
                                         <DataTemplate DataType="{x:Type vm:QuotaItem}">
-                                            <DockPanel Margin="0,0,0,4">
-                                                <Button DockPanel.Dock="Right" Content="✕" Padding="6,0" Margin="4,0,0,0" Background="Transparent" BorderThickness="0"
+                                            <DockPanel Margin="0,0,0,4" KeyboardNavigation.TabNavigation="Local">
+                                                <Button TabIndex="4" DockPanel.Dock="Right" Content="✕" Padding="6,0" Margin="4,0,0,0" Background="Transparent" BorderThickness="0"
                                                         ToolTip="Remove this artist"
                                                         Command="{Binding DataContext.RemoveQuotaCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
                                                         CommandParameter="{Binding}"/>
-                                                <Button Content="−" Padding="7,0" Margin="0" Command="{Binding FewerCommand}" ToolTip="One track fewer"/>
-                                                <TextBox Text="{Binding Count, UpdateSourceTrigger=LostFocus}" Width="44" TextAlignment="Center"
+                                                <Button TabIndex="1" AutomationProperties.Name="One track fewer" Content="−" Padding="7,0" Margin="0" Command="{Binding FewerCommand}" ToolTip="One track fewer"/>
+                                                <TextBox TabIndex="2" Text="{Binding Count, UpdateSourceTrigger=LostFocus}" Width="44" TextAlignment="Center"
                                                          KeyDown="Count_KeyDown" ToolTip="Number of tracks" AutomationProperties.Name="Number of tracks"/>
-                                                <Button Content="+" Padding="7,0" Margin="0" Command="{Binding MoreCommand}" ToolTip="One track more"/>
-                                                <TextBlock Text="tracks from" Foreground="{StaticResource Muted}" VerticalAlignment="Center" Margin="8,0,5,0"/>
+                                                <Button TabIndex="3" AutomationProperties.Name="One track more" Content="+" Padding="7,0" Margin="0" Command="{Binding MoreCommand}" ToolTip="One track more"/>
+                                                <TextBlock Text="tracks from" Foreground="{DynamicResource Muted}" VerticalAlignment="Center" Margin="8,0,5,0"/>
                                                 <TextBlock Text="{Binding Artist}" FontWeight="SemiBold" VerticalAlignment="Center"
                                                            TextTrimming="CharacterEllipsis" ToolTip="{Binding Artist}"/>
                                             </DockPanel>
@@ -107,20 +121,20 @@
                             </ScrollViewer>
 
                             <TextBlock Text="Add an artist" Margin="0,6,0,3"/>
-                            <DockPanel>
+                            <DockPanel KeyboardNavigation.TabNavigation="Local">
                                 <Button DockPanel.Dock="Right" Content="🎲 Random artist" Command="{Binding AddRandomArtistCommand}" Margin="6,0,0,0"
                                         ToolTip="Add an artist chosen at random (from the genres allowed below)"/>
-                                <TextBox x:Name="ArtistSearchBox" Text="{Binding ArtistSearch, UpdateSourceTrigger=PropertyChanged}"
+                                <TextBox x:Name="ArtistSearchBox" TabIndex="1" AutomationProperties.Name="Find an artist to add" Text="{Binding ArtistSearch, UpdateSourceTrigger=PropertyChanged}"
                                          ToolTip="Type part of a name, then click an artist or press Enter for the first one">
                                     <TextBox.InputBindings>
                                         <KeyBinding Key="Enter" Command="{Binding AddFirstMatchCommand}"/>
                                     </TextBox.InputBindings>
                                 </TextBox>
                             </DockPanel>
-                            <ListBox ItemsSource="{Binding ArtistMatches}" MaxHeight="170" BorderBrush="{StaticResource Border}" HorizontalContentAlignment="Stretch"
+                            <ListBox ItemsSource="{Binding ArtistMatches}" PreviewKeyDown="ArtistMatches_PreviewKeyDown" MaxHeight="170" BorderBrush="{DynamicResource Border}" HorizontalContentAlignment="Stretch"
                                      ScrollViewer.HorizontalScrollBarVisibility="Disabled">
                                 <ListBox.Style>
-                                    <Style TargetType="ListBox">
+                                    <Style TargetType="ListBox" BasedOn="{StaticResource {x:Type ListBox}}">
                                         <Style.Triggers>
                                             <DataTrigger Binding="{Binding ArtistMatches.Count}" Value="0">
                                                 <Setter Property="Visibility" Value="Collapsed"/>
@@ -128,13 +142,18 @@
                                         </Style.Triggers>
                                     </Style>
                                 </ListBox.Style>
+                                <ListBox.ItemContainerStyle>
+                                    <Style TargetType="ListBoxItem" BasedOn="{StaticResource {x:Type ListBoxItem}}">
+                                        <Setter Property="AutomationProperties.Name" Value="{Binding Name}"/>
+                                    </Style>
+                                </ListBox.ItemContainerStyle>
                                 <ListBox.ItemTemplate>
                                     <DataTemplate>
-                                        <Button HorizontalContentAlignment="Stretch" Background="Transparent" BorderThickness="0" Padding="2" Margin="0" MinHeight="0"
+                                        <Button Focusable="False" HorizontalContentAlignment="Stretch" Background="Transparent" BorderThickness="0" Padding="2" Margin="0" MinHeight="0"
                                                 Command="{Binding DataContext.AddArtistCommand, RelativeSource={RelativeSource AncestorType=ListBox}}"
                                                 CommandParameter="{Binding Name}" AutomationProperties.Name="{Binding Name}">
                                             <DockPanel>
-                                                <TextBlock DockPanel.Dock="Right" Text="{Binding Tracks, StringFormat={}{0:N0} tracks}" Foreground="{StaticResource Muted}" Margin="6,0,0,0"/>
+                                                <TextBlock DockPanel.Dock="Right" Text="{Binding Tracks, StringFormat={}{0:N0} tracks}" Foreground="{DynamicResource Muted}" Margin="6,0,0,0"/>
                                                 <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis"/>
                                             </DockPanel>
                                         </Button>
@@ -148,8 +167,8 @@
                             <DockPanel Margin="0,8,0,0">
                                 <Button DockPanel.Dock="Right" Content="Choose different tracks" Command="{Binding RerollArtistsCommand}" Margin="0"
                                         ToolTip="Keep these artists, but put other tracks by them in the queue. The rest of the queue stays."/>
-                                <TextBlock Text="Artist seed" VerticalAlignment="Center" Margin="0,0,4,0" Foreground="{StaticResource Muted}"/>
-                                <TextBox Text="{Binding ArtistSeed}" Width="80" HorizontalAlignment="Left"/>
+                                <TextBlock Text="Artist seed" VerticalAlignment="Center" Margin="0,0,4,0" Foreground="{DynamicResource Muted}"/>
+                                <TextBox AutomationProperties.Name="Artist seed" Text="{Binding ArtistSeed}" Width="80" HorizontalAlignment="Left"/>
                             </DockPanel>
                         </StackPanel>
                     </Border>
@@ -164,14 +183,14 @@
                     <Border Style="{StaticResource Card}">
                         <StackPanel>
                             <TextBlock Text="Profiles" Style="{StaticResource SectionHeader}" Margin="0,0,0,4"/>
-                            <DockPanel Margin="0,0,0,6">
-                                <Button DockPanel.Dock="Right" Content="Delete" Command="{Binding DeleteProfileCommand}" Margin="6,0,0,0"/>
-                                <Button DockPanel.Dock="Right" Content="Load" Command="{Binding LoadProfileCommand}" Margin="6,0,0,0"/>
-                                <ComboBox ItemsSource="{Binding Profiles}" SelectedItem="{Binding SelectedProfile}" DisplayMemberPath="Name"/>
+                            <DockPanel Margin="0,0,0,6" KeyboardNavigation.TabNavigation="Local">
+                                <Button TabIndex="3" DockPanel.Dock="Right" Content="Delete" Command="{Binding DeleteProfileCommand}" Margin="6,0,0,0"/>
+                                <Button TabIndex="2" DockPanel.Dock="Right" Content="Load" Command="{Binding LoadProfileCommand}" Margin="6,0,0,0"/>
+                                <ComboBox TabIndex="1" AutomationProperties.Name="Profile" ItemsSource="{Binding Profiles}" SelectedItem="{Binding SelectedProfile}" DisplayMemberPath="Name"/>
                             </DockPanel>
-                            <DockPanel>
+                            <DockPanel KeyboardNavigation.TabNavigation="Local">
                                 <Button DockPanel.Dock="Right" Content="Save current as" Command="{Binding SaveProfileCommand}" Margin="6,0,0,0"/>
-                                <TextBox Text="{Binding ProfileName, UpdateSourceTrigger=PropertyChanged}"/>
+                                <TextBox TabIndex="1" AutomationProperties.Name="Name for the profile" Text="{Binding ProfileName, UpdateSourceTrigger=PropertyChanged}"/>
                             </DockPanel>
                             <TextBlock Style="{StaticResource Hint}" Text="A profile stores genres, artist quotas, mode and size." Margin="0,4,0,0"/>
                         </StackPanel>
@@ -187,8 +206,8 @@
                     <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
                         <Button Content="Preview" ToolTip="Fill the queue: your picks, the artist tracks, then random tracks" Command="{Binding PreviewCommand}" IsEnabled="{Binding CanEditQueue}"/>
                         <Button Content="🎲 Reroll" ToolTip="Choose other random tracks; picked and artist tracks stay" Command="{Binding RerollCommand}" IsEnabled="{Binding CanEditQueue}"/>
-                        <TextBlock Text="Seed" VerticalAlignment="Center" Margin="8,0,4,0" Foreground="{StaticResource Muted}"/>
-                        <TextBox Text="{Binding Seed}" Width="80" IsEnabled="{Binding CanEditQueue}"/>
+                        <TextBlock Text="Seed" VerticalAlignment="Center" Margin="8,0,4,0" Foreground="{DynamicResource Muted}"/>
+                        <TextBox AutomationProperties.Name="Seed" Text="{Binding Seed}" Width="80" IsEnabled="{Binding CanEditQueue}"/>
                         <Rectangle Width="24"/>
                         <Button Content="▶  Start transfer" Style="{StaticResource PrimaryButton}" Command="{Binding StartCommand}" IsEnabled="{Binding CanEditQueue}"
                                 Visibility="{Binding IsRunning, Converter={StaticResource InvBoolToVis}}"/>
@@ -207,15 +226,15 @@
                         <Button Content="■  Stop" Command="{Binding CancelCommand}" Visibility="{Binding IsRunning, Converter={StaticResource BoolToVis}}"/>
                     </StackPanel>
                     <TextBlock Text="{Binding PlanSummary}" TextWrapping="Wrap" FontWeight="SemiBold"/>
-                    <TextBlock Text="{Binding PlanWarnings}" TextWrapping="Wrap" Foreground="#B45309" Margin="0,4,0,0"/>
+                    <TextBlock Text="{Binding PlanWarnings}" TextWrapping="Wrap" Foreground="{DynamicResource Warn}" Margin="0,4,0,0"/>
 
                     <StackPanel Margin="0,10,0,0" Visibility="{Binding IsRunning, Converter={StaticResource BoolToVis}}">
                         <DockPanel>
-                            <TextBlock DockPanel.Dock="Right" Text="{Binding SpeedText}" Foreground="{StaticResource Muted}"/>
+                            <TextBlock DockPanel.Dock="Right" Text="{Binding SpeedText}" Foreground="{DynamicResource Muted}"/>
                             <TextBlock Text="{Binding ProgressText}"/>
                         </DockPanel>
                         <ProgressBar Height="18" Value="{Binding OverallPercent}" Maximum="100" Margin="0,4"/>
-                        <TextBlock Text="{Binding CurrentFileText}" Foreground="{StaticResource Muted}" TextTrimming="CharacterEllipsis"/>
+                        <TextBlock Text="{Binding CurrentFileText}" Foreground="{DynamicResource Muted}" TextTrimming="CharacterEllipsis"/>
                         <ProgressBar Height="5" Value="{Binding CurrentPercent}" Maximum="100" Margin="0,4,0,0"/>
                     </StackPanel>
                 </StackPanel>
@@ -226,8 +245,10 @@
             </Border>
 
             <StackPanel DockPanel.Dock="Top" Margin="0,0,0,6">
-                <DockPanel>
-                    <Button DockPanel.Dock="Right" Content="Clear queue" Command="{Binding ClearQueueCommand}" Margin="6,0,0,0"
+                <DockPanel KeyboardNavigation.TabNavigation="Local">
+                    <Button TabIndex="4" x:Name="ColumnsButton" DockPanel.Dock="Right" Content="Columns ▾" Click="ColumnsButton_Click" Margin="6,0,0,0"
+                            ToolTip="Choose which columns to show (or right-click a column heading)"/>
+                    <Button TabIndex="3" DockPanel.Dock="Right" Content="Clear queue" Command="{Binding ClearQueueCommand}" Margin="6,0,0,0"
                             ToolTip="Empty the whole queue. Your artist list stays.">
                         <Button.Style>
                             <Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
@@ -240,7 +261,7 @@
                             </Style>
                         </Button.Style>
                     </Button>
-                    <Button DockPanel.Dock="Right" Content="Remove selected" Command="{Binding RemoveSelectedCommand}" Margin="6,0,0,0"
+                    <Button TabIndex="2" DockPanel.Dock="Right" Content="Remove selected" Command="{Binding RemoveSelectedCommand}" Margin="6,0,0,0"
                             CommandParameter="{Binding SelectedItems, ElementName=QueueGrid}" ToolTip="Take the selected tracks out of the queue">
                         <Button.Style>
                             <Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
@@ -253,14 +274,14 @@
                             </Style>
                         </Button.Style>
                     </Button>
-                    <Button DockPanel.Dock="Right" Content="↶ Undo" Command="{Binding UndoCommand}" IsEnabled="{Binding CanUndo}" Margin="6,0,0,0"
+                    <Button TabIndex="1" DockPanel.Dock="Right" Content="↶ Undo" Command="{Binding UndoCommand}" IsEnabled="{Binding CanUndo}" Margin="6,0,0,0"
                             ToolTip="{Binding UndoText}" ToolTipService.ShowOnDisabled="True"/>
                     <TextBlock VerticalAlignment="Center" TextTrimming="CharacterEllipsis">
                         <Run Text="Transfer queue" FontWeight="SemiBold"/>
-                        <Run Text="{Binding QueueText, Mode=OneWay}" Foreground="{StaticResource Muted}"/>
+                        <Run Text="{Binding QueueText, Mode=OneWay}" Foreground="{DynamicResource Muted}"/>
                     </TextBlock>
                 </DockPanel>
-                <TextBlock Text="{Binding QueueWarning}" TextWrapping="Wrap" Foreground="#B45309" Margin="0,4,0,0">
+                <TextBlock Text="{Binding QueueWarning}" TextWrapping="Wrap" Foreground="{DynamicResource Warn}" Margin="0,4,0,0">
                     <TextBlock.Style>
                         <Style TargetType="TextBlock">
                             <Style.Triggers>
@@ -274,33 +295,47 @@
             </StackPanel>
 
             <!-- Sending order: picked, artist, random. Clicking the # heading restores it after sorting. -->
-            <DataGrid x:Name="QueueGrid" ItemsSource="{Binding QueueRows}" Background="White" Margin="0,0,0,10">
+            <DataGrid x:Name="QueueGrid" ContextMenuOpening="QueueGrid_ContextMenuOpening" PreviewKeyDown="QueueGrid_PreviewKeyDown" ItemsSource="{Binding QueueRows}" Background="{DynamicResource Surface}" Margin="0,0,0,10">
+                <DataGrid.InputBindings>
+                    <KeyBinding Key="Delete" Command="{Binding RemoveSelectedCommand}" CommandParameter="{Binding SelectedItems, ElementName=QueueGrid}"/>
+                </DataGrid.InputBindings>
+                <DataGrid.ContextMenu>
+                    <ContextMenu>
+                        <MenuItem x:Name="SortMenuItem" InputGestureText="F3" Click="SortMenuItem_Click"/>
+                        <MenuItem x:Name="RemoveMenuItem" Header="Remove selected" InputGestureText="Del" Command="{Binding PlacementTarget.DataContext.RemoveSelectedCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
+                                  CommandParameter="{Binding PlacementTarget.SelectedItems, RelativeSource={RelativeSource AncestorType=ContextMenu}}"/>
+                    </ContextMenu>
+                </DataGrid.ContextMenu>
                 <DataGrid.Columns>
-                    <DataGridTextColumn Header="#" Binding="{Binding No, Mode=OneTime}" Width="46"/>
-                    <DataGridTextColumn Header="Source" Binding="{Binding Source, Mode=OneTime}" Width="60">
+                    <DataGridTextColumn Header="#" Binding="{Binding No, Mode=OneTime}" SortMemberPath="No" Width="46"/>
+                    <DataGridTextColumn Header="Source" Binding="{Binding Source, Mode=OneTime}" SortMemberPath="Source" Width="60">
                         <DataGridTextColumn.ElementStyle>
                             <Style TargetType="TextBlock">
-                                <Setter Property="Foreground" Value="{StaticResource Muted}"/>
+                                <Setter Property="Foreground" Value="{DynamicResource Muted}"/>
                                 <Style.Triggers>
                                     <DataTrigger Binding="{Binding Source}" Value="Picked">
-                                        <Setter Property="Foreground" Value="{StaticResource Accent}"/>
+                                        <Setter Property="Foreground" Value="{DynamicResource Accent}"/>
                                         <Setter Property="FontWeight" Value="SemiBold"/>
                                     </DataTrigger>
                                     <DataTrigger Binding="{Binding Source}" Value="Artist">
-                                        <Setter Property="Foreground" Value="{StaticResource Good}"/>
+                                        <Setter Property="Foreground" Value="{DynamicResource Good}"/>
                                         <Setter Property="FontWeight" Value="SemiBold"/>
+                                    </DataTrigger>
+                                    <!-- Coloured text can't be read on the selection colour. -->
+                                    <DataTrigger Binding="{Binding IsSelected, RelativeSource={RelativeSource AncestorType=DataGridCell}}" Value="True">
+                                        <Setter Property="Foreground" Value="White"/>
                                     </DataTrigger>
                                 </Style.Triggers>
                             </Style>
                         </DataGridTextColumn.ElementStyle>
                     </DataGridTextColumn>
-                    <DataGridTextColumn Header="Status" Binding="{Binding Status, Mode=OneTime}" Width="190"/>
-                    <DataGridTextColumn Header="Artist" Binding="{Binding Track.Artist, Mode=OneTime}" Width="140"/>
-                    <DataGridTextColumn Header="Album" Binding="{Binding Track.Album, Mode=OneTime}" Width="150"/>
-                    <DataGridTextColumn Header="Title" Binding="{Binding Track.Title, Mode=OneTime}" Width="170"/>
-                    <DataGridTextColumn Header="Genre" Binding="{Binding Track.Genre, Mode=OneTime}" Width="100"/>
-                    <DataGridTextColumn Header="Size" Binding="{Binding Track.Size, Mode=OneTime, Converter={StaticResource Bytes}}" Width="70"/>
-                    <DataGridTextColumn Header="Phone path" Binding="{Binding RemotePath, Mode=OneTime}" Width="500"/>
+                    <DataGridTextColumn Header="Status" Binding="{Binding Status, Mode=OneTime}" SortMemberPath="Status" Width="190"/>
+                    <DataGridTextColumn Header="Artist" Binding="{Binding Track.Artist, Mode=OneTime}" SortMemberPath="Track.Artist" Width="140"/>
+                    <DataGridTextColumn Header="Album" Binding="{Binding Track.Album, Mode=OneTime}" SortMemberPath="Track.Album" Width="150"/>
+                    <DataGridTextColumn Header="Title" Binding="{Binding Track.Title, Mode=OneTime}" SortMemberPath="Track.Title" Width="170"/>
+                    <DataGridTextColumn Header="Genre" Binding="{Binding Track.Genre, Mode=OneTime}" SortMemberPath="Track.Genre" Width="100"/>
+                    <DataGridTextColumn Header="Size" Binding="{Binding Track.Size, Mode=OneTime, Converter={StaticResource Bytes}}" SortMemberPath="Track.Size" Width="70"/>
+                    <DataGridTextColumn Header="Phone path" Binding="{Binding RemotePath, Mode=OneTime}" SortMemberPath="RemotePath" Width="500"/>
                 </DataGrid.Columns>
             </DataGrid>
         </DockPanel>

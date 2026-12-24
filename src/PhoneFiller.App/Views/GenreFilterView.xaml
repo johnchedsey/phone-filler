@@ -11,24 +11,30 @@
             <TextBlock Text="Genres" FontWeight="SemiBold" VerticalAlignment="Center"/>
         </DockPanel>
         <TextBlock DockPanel.Dock="Top" Style="{StaticResource Hint}" Text="{Binding Hint}" Margin="0,0,0,4"/>
-        <TextBox DockPanel.Dock="Top" Text="{Binding Search, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,0,4" ToolTip="Filter genre list"/>
-        <ListBox ItemsSource="{Binding View}" BorderThickness="0" HorizontalContentAlignment="Stretch"
+        <TextBox DockPanel.Dock="Top" Text="{Binding Search, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,0,4" ToolTip="Filter genre list" AutomationProperties.Name="Filter genres"/>
+        <ListBox ItemsSource="{Binding View}" PreviewKeyDown="Genres_PreviewKeyDown" ToolTip="Space or a click changes a genre" BorderThickness="0" HorizontalContentAlignment="Stretch"
                  VirtualizingPanel.IsVirtualizing="True" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+            <ListBox.ItemContainerStyle>
+                <Style TargetType="ListBoxItem" BasedOn="{StaticResource {x:Type ListBoxItem}}">
+                    <Setter Property="AutomationProperties.Name" Value="{Binding Name}"/>
+                    <Setter Property="AutomationProperties.ItemStatus" Value="{Binding State}"/>
+                </Style>
+            </ListBox.ItemContainerStyle>
             <ListBox.ItemTemplate>
                 <DataTemplate DataType="{x:Type vm:GenreFacet}">
-                    <Button Command="{Binding CycleCommand}" HorizontalContentAlignment="Stretch" Background="Transparent" BorderThickness="0" Padding="2" Margin="0">
+                    <Button Command="{Binding CycleCommand}" Focusable="False" HorizontalContentAlignment="Stretch" Background="Transparent" BorderThickness="0" Padding="2" Margin="0">
                         <DockPanel>
-                            <TextBlock DockPanel.Dock="Right" Text="{Binding Count, StringFormat=N0}" Foreground="{StaticResource Muted}" Margin="6,0,0,0"/>
-                            <Border Width="18" Height="18" CornerRadius="3" BorderThickness="1" BorderBrush="{StaticResource Border}" Margin="0,0,6,0">
+                            <TextBlock DockPanel.Dock="Right" Text="{Binding Count, StringFormat=N0}" Foreground="{DynamicResource Muted}" Margin="6,0,0,0"/>
+                            <Border Width="18" Height="18" CornerRadius="3" BorderThickness="1" BorderBrush="{DynamicResource Border}" Margin="0,0,6,0">
                                 <Border.Style>
                                     <Style TargetType="Border">
-                                        <Setter Property="Background" Value="White"/>
+                                        <Setter Property="Background" Value="{DynamicResource Surface}"/>
                                         <Style.Triggers>
                                             <DataTrigger Binding="{Binding State}" Value="Include">
-                                                <Setter Property="Background" Value="#DCFCE7"/>
+                                                <Setter Property="Background" Value="{DynamicResource IncludeBg}"/>
                                             </DataTrigger>
                                             <DataTrigger Binding="{Binding State}" Value="Exclude">
-                                                <Setter Property="Background" Value="#FEE2E2"/>
+                                                <Setter Property="Background" Value="{DynamicResource ExcludeBg}"/>
                                             </DataTrigger>
                                         </Style.Triggers>
                                     </Style>

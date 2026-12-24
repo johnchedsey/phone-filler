@@ -1,0 +1,73 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <!-- Dark colours. Light.xaml and Dark.xaml must define the same keys (ThemeManager swaps one for the other). -->
+    <SolidColorBrush x:Key="Text" Color="#E6E8EB"/>
+    <SolidColorBrush x:Key="Surface" Color="#1F2227"/>
+    <SolidColorBrush x:Key="Panel" Color="#16181C"/>
+    <SolidColorBrush x:Key="Border" Color="#3A3F47"/>
+    <SolidColorBrush x:Key="Muted" Color="#A9B2BE"/>
+    <SolidColorBrush x:Key="Accent" Color="#9CC2FF"/>
+    <SolidColorBrush x:Key="AccentFill" Color="#3566CF"/>
+    <SolidColorBrush x:Key="AccentSoft" Color="#1F3356"/>
+    <SolidColorBrush x:Key="Good" Color="#5FD08A"/>
+    <SolidColorBrush x:Key="Bad" Color="#FF9E9E"/>
+    <SolidColorBrush x:Key="Warn" Color="#F2A94B"/>
+    <SolidColorBrush x:Key="WarnStrong" Color="#EBB876"/>
+    <SolidColorBrush x:Key="StepTitleText" Color="#9DBDFF"/>
+    <SolidColorBrush x:Key="Idle" Color="#8A93A0"/>
+    <SolidColorBrush x:Key="BannerBg" Color="#3D3112"/>
+    <SolidColorBrush x:Key="BannerBorder" Color="#A8740F"/>
+    <SolidColorBrush x:Key="AttentionBg" Color="#2E2917"/>
+    <SolidColorBrush x:Key="NoteBg" Color="#3A2D17"/>
+    <SolidColorBrush x:Key="NoteBorder" Color="#7A5A22"/>
+    <SolidColorBrush x:Key="NoteText" Color="#F3CF94"/>
+    <SolidColorBrush x:Key="InfoStrip" Color="#262D40"/>
+    <SolidColorBrush x:Key="IncludeBg" Color="#1E4A30"/>
+    <SolidColorBrush x:Key="ExcludeBg" Color="#5F2A2A"/>
+    <SolidColorBrush x:Key="NavHover" Color="#262A31"/>
+    <SolidColorBrush x:Key="GridLine" Color="#2B2F36"/>
+    <SolidColorBrush x:Key="TargetBadge" Color="#3156C4"/>
+    <SolidColorBrush x:Key="ProtectedBadge" Color="#B45309"/>
+    <SolidColorBrush x:Key="ControlBg" Color="#343941"/>
+    <SolidColorBrush x:Key="ControlBorder" Color="#7F8998"/>
+    <SolidColorBrush x:Key="HoverOverlay" Color="#14FFFFFF"/>
+    <SolidColorBrush x:Key="PressedOverlay" Color="#33000000"/>
+    <SolidColorBrush x:Key="ControlHoverBorder" Color="#8A95A4"/>
+    <SolidColorBrush x:Key="DisabledBg" Color="#24282E"/>
+    <SolidColorBrush x:Key="DisabledBorder" Color="#3A3F47"/>
+    <SolidColorBrush x:Key="DisabledText" Color="#717A86"/>
+    <SolidColorBrush x:Key="InputBg" Color="#17191D"/>
+    <SolidColorBrush x:Key="InputBorder" Color="#7F8998"/>
+    <SolidColorBrush x:Key="RowHover" Color="#282D35"/>
+    <SolidColorBrush x:Key="RowSelected" Color="#27436F"/>
+    <SolidColorBrush x:Key="RowSelectedBorder" Color="#7FA6E8"/>
+    <SolidColorBrush x:Key="RowInactive" Color="#2F353E"/>
+    <SolidColorBrush x:Key="RowInactiveBorder" Color="#7F8998"/>
+    <SolidColorBrush x:Key="HeaderBg" Color="#262A31"/>
+    <SolidColorBrush x:Key="ScrollTrack" Color="#1B1E22"/>
+    <SolidColorBrush x:Key="ScrollThumb" Color="#737D8A"/>
+    <SolidColorBrush x:Key="ScrollThumbHover" Color="#98A2B0"/>
+    <SolidColorBrush x:Key="SliderTrack" Color="#737D8A"/>
+    <SolidColorBrush x:Key="PopupBg" Color="#262A31"/>
+    <SolidColorBrush x:Key="PopupBorder" Color="#4D545E"/>
+    <SolidColorBrush x:Key="ProgressTrack" Color="#343941"/>
+    <SolidColorBrush x:Key="Focus" Color="#A8C7FF"/>
+    <SolidColorBrush x:Key="GridSelection" Color="#3B70DE"/>
+    <SolidColorBrush x:Key="GridSelectionInactive" Color="#67717F"/>
+    <SolidColorBrush x:Key="ProgressFill" Color="#3DBB6B"/>
+
+    <!-- WPF's own control templates use these where Controls.xaml doesn't replace them. -->
+    <SolidColorBrush x:Key="{x:Static SystemColors.WindowBrushKey}" Color="#1F2227"/>
+    <SolidColorBrush x:Key="{x:Static SystemColors.WindowTextBrushKey}" Color="#E6E8EB"/>
+    <SolidColorBrush x:Key="{x:Static SystemColors.ControlBrushKey}" Color="#1B1E22"/>
+    <SolidColorBrush x:Key="{x:Static SystemColors.ControlTextBrushKey}" Color="#E6E8EB"/>
+    <SolidColorBrush x:Key="{x:Static SystemColors.GrayTextBrushKey}" Color="#717A86"/>
+    <SolidColorBrush x:Key="{x:Static SystemColors.MenuBrushKey}" Color="#262A31"/>
+    <SolidColorBrush x:Key="{x:Static SystemColors.MenuTextBrushKey}" Color="#E6E8EB"/>
+    <SolidColorBrush x:Key="{x:Static SystemColors.InfoBrushKey}" Color="#262A31"/>
+    <SolidColorBrush x:Key="{x:Static SystemColors.InfoTextBrushKey}" Color="#E6E8EB"/>
+    <SolidColorBrush x:Key="{x:Static SystemColors.HighlightBrushKey}" Color="#2B5CB0"/>
+    <SolidColorBrush x:Key="{x:Static SystemColors.HighlightTextBrushKey}" Color="#FFFFFF"/>
+    <SolidColorBrush x:Key="{x:Static SystemColors.InactiveSelectionHighlightBrushKey}" Color="#343B46"/>
+    <SolidColorBrush x:Key="{x:Static SystemColors.InactiveSelectionHighlightTextBrushKey}" Color="#E6E8EB"/>
+</ResourceDictionary>

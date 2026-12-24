@@ -24,6 +24,7 @@ public partial class App : Application
     {
         DispatcherUnhandledException += OnUnhandled;
         base.OnStartup(e);
+        KeyboardSupport.Register();
 
         // Scriptable (un)registration of the Explorer menu entries.
         if (e.Args is ["--register-explorer"] or ["--unregister-explorer"])
@@ -46,6 +47,7 @@ public partial class App : Application
                 Shutdown(); // another process is collecting this selection
                 return;
             }
+            ThemeManager.Start(SettingsStore.LoadDetailed().Settings.Theme);
             var vm = new QuickSendViewModel(paths, _ipc);
             _ipc?.StartServer();
             new QuickSendWindow(vm).Show();
@@ -74,6 +76,7 @@ public partial class App : Application
             Shutdown();
             return;
         }
+        ThemeManager.Start(settings.Theme);
         _vm = new MainViewModel(settings);
         try { StartupRegistration.Sync(_vm.Settings); _vm.SaveSettings(); }
         catch (Exception ex) when (ex is UnauthorizedAccessException or System.Security.SecurityException) { /* leave as is */ }
@@ -183,6 +186,7 @@ public partial class App : Application
     protected override void OnExit(ExitEventArgs e)
     {
         SystemEvents.PowerModeChanged -= OnPowerModeChanged;
+        ThemeManager.Stop();
         _vm?.SaveSettings();
         _vm?.LibraryService.Dispose();
         _tray?.Dispose();

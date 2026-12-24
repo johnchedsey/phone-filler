@@ -1,22 +1,77 @@
 using System.Collections.Specialized;
+using System.ComponentModel;
+using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
 using PhoneFiller.App.ViewModels;
+using PhoneFiller.Core.Library;
 
 namespace PhoneFiller.App.Views;
 
 public partial class TransferView : UserControl
 {
+    private readonly ColumnChooser _columns;
+
     public TransferView()
     {
         InitializeComponent();
+        _columns = new ColumnChooser(QueueGrid, keys => (DataContext as TransferViewModel)?.SaveHiddenColumns(keys));
         DataContextChanged += (_, e) =>
         {
-            if (e.NewValue is TransferViewModel vm)
-                vm.Log.CollectionChanged += (_, args) =>
-                {
-                    if (args.Action == NotifyCollectionChangedAction.Add) ScrollLogToEnd();
-                };
+            if (e.NewValue is not TransferViewModel vm) return;
+            _columns.Apply(vm.HiddenColumns);
+            vm.PropertyChanging += (_, args) =>
+            {
+                if (args.PropertyName == nameof(TransferViewModel.QueueRows)) KeepQueuePlace();
+            };
+            vm.Log.CollectionChanged += (_, args) =>
+            {
+                if (args.Action == NotifyCollectionChangedAction.Add) ScrollLogToEnd();
+            };
+            // Show the artist just added, so its number can be set straight away. Posted, like the log's scrolling.
+            vm.ArtistAdded += () => Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Background, ArtistScroller.ScrollToEnd);
         };
+    }
+
+    private void ColumnsButton_Click(object sender, RoutedEventArgs e) => _columns.OpenBelow(ColumnsButton);
+
+    private void QueueGrid_ContextMenuOpening(object sender, ContextMenuEventArgs e)
+    {
+        if (_columns.TryOpenForHeader(e)) return;
+        SortMenuItem.Header = ColumnChooser.SortLabel(QueueGrid);
+        SortMenuItem.IsEnabled = QueueGrid.CurrentColumn != null;
+        RemoveMenuItem.IsEnabled = QueueGrid.SelectedItems.Count > 0 && DataContext is TransferViewModel { CanEditQueue: true };
+    }
+
+    private void KeepQueuePlace() => KeyboardSupport.KeepPlace(QueueGrid, x => (x as QueueRow)?.Track.Path);
+
+    private void SortMenuItem_Click(object sender, RoutedEventArgs e) => SortByCurrentColumn();
+
+    private void QueueGrid_PreviewKeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key != Key.F3) return;
+        SortByCurrentColumn();
+        e.Handled = true;
+    }
+
+    /// <summary>What a click on the current column's heading does, for the keyboard.</summary>
+    private void SortByCurrentColumn()
+    {
+        if (QueueGrid.CurrentColumn is not { } col) return;
+        KeepQueuePlace();
+        var dir = col.SortDirection == ListSortDirection.Ascending ? ListSortDirection.Descending : ListSortDirection.Ascending;
+        foreach (var c in QueueGrid.Columns) c.SortDirection = null;
+        QueueGrid.Items.SortDescriptions.Clear();
+        QueueGrid.Items.SortDescriptions.Add(new SortDescription(col.SortMemberPath, dir));
+        col.SortDirection = dir;
+    }
+
+    private void ArtistMatches_PreviewKeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key is not (Key.Space or Key.Enter) || e.OriginalSource is not ListBoxItem { DataContext: ArtistEntry artist }) return;
+        (DataContext as TransferViewModel)?.AddArtistCommand.Execute(artist.Name);
+        ArtistSearchBox.Focus(); // the list of matches is gone now
+        e.Handled = true;
     }
 
     private bool _scrollPending;

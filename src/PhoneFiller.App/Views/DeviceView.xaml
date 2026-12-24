@@ -9,15 +9,19 @@
     <Grid Margin="10">
         <Grid.ColumnDefinitions>
             <ColumnDefinition Width="*"/>
-            <ColumnDefinition Width="10"/>
-            <ColumnDefinition Width="420"/>
+            <ColumnDefinition Width="Auto"/>
         </Grid.ColumnDefinitions>
 
         <!-- Folder browser -->
         <Border Grid.Column="0" Style="{StaticResource Card}" Margin="0">
-            <DockPanel>
-                <TextBlock DockPanel.Dock="Top" Text="Folders on the phone" Style="{StaticResource SectionHeader}" Margin="0,0,0,6"/>
-                <ItemsControl DockPanel.Dock="Top" ItemsSource="{Binding Roots}" Margin="0,0,0,6">
+            <!-- Tab order: top to bottom, with the list before the buttons that act on it (they come first in the markup). -->
+            <DockPanel KeyboardNavigation.TabNavigation="Local">
+                <DockPanel DockPanel.Dock="Top" Margin="0,0,0,6" KeyboardNavigation.TabNavigation="Local" KeyboardNavigation.TabIndex="1">
+                    <Button DockPanel.Dock="Right" Content="{Binding InfoPanelButtonText}" Command="{Binding ToggleInfoPanelCommand}" Margin="6,0,0,0"
+                            ToolTip="Show or hide the panel with the current folders and the USB and WiFi setup"/>
+                    <TextBlock Text="Folders on the phone" Style="{StaticResource SectionHeader}" Margin="0" VerticalAlignment="Center"/>
+                </DockPanel>
+                <ItemsControl KeyboardNavigation.TabNavigation="Local" TabIndex="2" DockPanel.Dock="Top" ItemsSource="{Binding Roots}" Margin="0,0,0,6">
                     <ItemsControl.ItemsPanel>
                         <ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate>
                     </ItemsControl.ItemsPanel>
@@ -28,33 +32,59 @@
                         </DataTemplate>
                     </ItemsControl.ItemTemplate>
                 </ItemsControl>
-                <DockPanel DockPanel.Dock="Top" Margin="0,0,0,6">
-                    <Button DockPanel.Dock="Left" Content="↑ Up" Command="{Binding UpCommand}"/>
-                    <Button DockPanel.Dock="Right" Content="Go" Command="{Binding NavigateCommand}" CommandParameter="{Binding Text, ElementName=PathBox}" Margin="6,0,0,0"/>
-                    <Button DockPanel.Dock="Right" Content="⟳" Command="{Binding RefreshCommand}" Margin="6,0,0,0"/>
-                    <TextBox x:Name="PathBox" Text="{Binding CurrentPath, Mode=OneWay}" FontFamily="Consolas"/>
+                <DockPanel DockPanel.Dock="Top" Margin="0,0,0,6" KeyboardNavigation.TabNavigation="Local" KeyboardNavigation.TabIndex="3">
+                    <Button TabIndex="1" DockPanel.Dock="Left" Content="↑ Up" Command="{Binding UpCommand}"/>
+                    <Button TabIndex="3" DockPanel.Dock="Right" Content="Go" Command="{Binding GoCommand}" CommandParameter="{Binding Text, ElementName=PathBox}" Margin="6,0,0,0"/>
+                    <Button TabIndex="4" DockPanel.Dock="Right" Content="⟳" ToolTip="Refresh" AutomationProperties.Name="Refresh" Command="{Binding RefreshCommand}" Margin="6,0,0,0"/>
+                    <TextBox x:Name="PathBox" TabIndex="2" AutomationProperties.Name="Folder on the phone" Text="{Binding CurrentPath, Mode=OneWay}" FontFamily="Consolas"/>
                 </DockPanel>
 
-                <StackPanel DockPanel.Dock="Bottom" Margin="0,8,0,0">
-                    <TextBlock Text="{Binding BrowseStatus}" Foreground="{StaticResource Muted}" TextWrapping="Wrap" Margin="0,0,0,6"/>
+                <StackPanel DockPanel.Dock="Bottom" Margin="0,8,0,0" KeyboardNavigation.TabNavigation="Local" KeyboardNavigation.TabIndex="5">
+                    <TextBlock Text="{Binding BrowseStatus}" Foreground="{DynamicResource Muted}" TextWrapping="Wrap" Margin="0,0,0,6"/>
+                    <TextBlock Text="{Binding ManageHint}" Style="{StaticResource Hint}" Margin="0,0,0,4"/>
                     <WrapPanel>
+                        <Button Content="Rename…" Command="{Binding RenameEntryCommand}" Margin="0,0,6,6"/>
+                        <Button Content="Move to…" Command="{Binding MoveEntriesCommand}" Margin="0,0,6,6"/>
+                        <Button Content="Delete…" Command="{Binding DeleteEntriesCommand}" Foreground="{DynamicResource Bad}" Margin="0,0,6,6"/>
+                    </WrapPanel>
+                    <WrapPanel IsEnabled="{Binding CanSetFolder}">
                         <Button Content="Set as TARGET folder" Style="{StaticResource PrimaryButton}" Command="{Binding SetTargetCommand}" Margin="0,0,6,6"/>
-                        <Button Content="🔒  Add as PROTECTED folder" Command="{Binding AddProtectedCommand}" Margin="0,0,6,6"
+                        <Button Content="{Binding ProtectButtonText}" Command="{Binding ToggleProtectedCommand}" Margin="0,0,6,6"
                                 ToolTip="Phone Filler never changes a protected folder, and skips songs that are already in it. You can protect several."/>
                     </WrapPanel>
-                    <TextBlock Style="{StaticResource Hint}" Text="Uses the selected sub-folder, or the folder you are in if nothing is selected."/>
-                    <DockPanel Margin="0,8,0,0">
+                    <TextBlock Style="{StaticResource Hint}" Text="Uses the selected sub-folder, or the folder you are in if nothing is selected. Double-click or Enter opens a folder, Backspace goes up."/>
+                    <DockPanel Margin="0,8,0,0" KeyboardNavigation.TabNavigation="Local">
                         <Button DockPanel.Dock="Right" Content="New folder here" Command="{Binding CreateFolderCommand}" Margin="6,0,0,0"/>
-                        <TextBox Text="{Binding NewFolderName, UpdateSourceTrigger=PropertyChanged}"/>
+                        <TextBox TabIndex="1" AutomationProperties.Name="Name of the new folder" Text="{Binding NewFolderName, UpdateSourceTrigger=PropertyChanged}"/>
                     </DockPanel>
                 </StackPanel>
 
-                <ListBox ItemsSource="{Binding Entries}" SelectedItem="{Binding SelectedEntry}" MouseDoubleClick="Entries_DoubleClick"
+                <ListBox TabIndex="4" ItemsSource="{Binding Entries}" SelectedItem="{Binding SelectedEntry}" x:Name="EntryList" MouseDoubleClick="Entries_DoubleClick" PreviewKeyDown="Entries_PreviewKeyDown"
+                         SelectionMode="Extended" SelectionChanged="Entries_SelectionChanged" ContextMenuOpening="Entries_ContextMenuOpening"
                          VirtualizingPanel.IsVirtualizing="True" HorizontalContentAlignment="Stretch">
+                    <ListBox.InputBindings>
+                        <KeyBinding Key="F2" Command="{Binding RenameEntryCommand}"/>
+                        <KeyBinding Key="Delete" Command="{Binding DeleteEntriesCommand}"/>
+                    </ListBox.InputBindings>
+                    <ListBox.ContextMenu>
+                        <ContextMenu>
+                            <MenuItem Header="{Binding ManageHint}" IsEnabled="False"/>
+                            <Separator/>
+                            <MenuItem Header="Rename…" InputGestureText="F2" Command="{Binding RenameEntryCommand}"/>
+                            <MenuItem Header="Move to…" Command="{Binding MoveEntriesCommand}"/>
+                            <MenuItem Header="Delete…" InputGestureText="Del" Command="{Binding DeleteEntriesCommand}"/>
+                        </ContextMenu>
+                    </ListBox.ContextMenu>
+                    <ListBox.ItemContainerStyle>
+                        <Style TargetType="ListBoxItem" BasedOn="{StaticResource {x:Type ListBoxItem}}">
+                            <Setter Property="AutomationProperties.Name" Value="{Binding Name}"/>
+                            <Setter Property="AutomationProperties.ItemStatus" Value="{Binding Badge}"/>
+                        </Style>
+                    </ListBox.ItemContainerStyle>
                     <ListBox.ItemTemplate>
                         <DataTemplate DataType="{x:Type vm:FolderEntry}">
                             <DockPanel ToolTip="{Binding ToolTip}">
-                                <TextBlock DockPanel.Dock="Right" Foreground="{StaticResource Muted}"
+                                <TextBlock DockPanel.Dock="Right" Foreground="{DynamicResource Muted}"
                                            Text="{Binding Size, Converter={StaticResource Bytes}}">
                                     <TextBlock.Style>
                                         <Style TargetType="TextBlock">
@@ -69,13 +99,13 @@
                                 <TextBlock Text="{Binding Icon}" Width="22">
                                     <TextBlock.Style>
                                         <Style TargetType="TextBlock">
-                                            <Setter Property="Foreground" Value="{StaticResource Muted}"/>
+                                            <Setter Property="Foreground" Value="{DynamicResource Muted}"/>
                                             <Style.Triggers>
                                                 <DataTrigger Binding="{Binding IsDirectory}" Value="True">
-                                                    <Setter Property="Foreground" Value="Black"/>
+                                                    <Setter Property="Foreground" Value="{DynamicResource Text}"/>
                                                 </DataTrigger>
                                                 <DataTrigger Binding="{Binding IsProtected}" Value="True">
-                                                    <Setter Property="Foreground" Value="#B45309"/>
+                                                    <Setter Property="Foreground" Value="{DynamicResource Warn}"/>
                                                 </DataTrigger>
                                             </Style.Triggers>
                                         </Style>
@@ -89,11 +119,11 @@
                                             <Style.Triggers>
                                                 <DataTrigger Binding="{Binding IsTarget}" Value="True">
                                                     <Setter Property="Visibility" Value="Visible"/>
-                                                    <Setter Property="Background" Value="#1F3A8A"/>
+                                                    <Setter Property="Background" Value="{DynamicResource TargetBadge}"/>
                                                 </DataTrigger>
                                                 <DataTrigger Binding="{Binding IsProtectedRoot}" Value="True">
                                                     <Setter Property="Visibility" Value="Visible"/>
-                                                    <Setter Property="Background" Value="#B45309"/>
+                                                    <Setter Property="Background" Value="{DynamicResource ProtectedBadge}"/>
                                                 </DataTrigger>
                                             </Style.Triggers>
                                         </Style>
@@ -102,13 +132,13 @@
                                 <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis">
                                     <TextBlock.Style>
                                         <Style TargetType="TextBlock">
-                                            <Setter Property="Foreground" Value="{StaticResource Muted}"/>
+                                            <Setter Property="Foreground" Value="{DynamicResource Muted}"/>
                                             <Style.Triggers>
                                                 <DataTrigger Binding="{Binding IsDirectory}" Value="True">
-                                                    <Setter Property="Foreground" Value="Black"/>
+                                                    <Setter Property="Foreground" Value="{DynamicResource Text}"/>
                                                 </DataTrigger>
                                                 <DataTrigger Binding="{Binding IsProtected}" Value="True">
-                                                    <Setter Property="Foreground" Value="#92400E"/>
+                                                    <Setter Property="Foreground" Value="{DynamicResource WarnStrong}"/>
                                                 </DataTrigger>
                                             </Style.Triggers>
                                         </Style>
@@ -121,15 +151,16 @@
             </DockPanel>
         </Border>
 
-        <!-- Connection help + WiFi -->
-        <ScrollViewer Grid.Column="2" VerticalScrollBarVisibility="Auto">
+        <!-- Connection help + WiFi (collapsible; the Auto column gives its width back to the folder browser) -->
+        <ScrollViewer Grid.Column="1" Width="420" Margin="10,0,0,0" VerticalScrollBarVisibility="Auto"
+                      Visibility="{Binding IsInfoPanelVisible, Converter={StaticResource BoolToVis}}">
             <StackPanel>
                 <Border Style="{StaticResource Card}">
                     <StackPanel>
                         <TextBlock Text="Current folders" Style="{StaticResource SectionHeader}" Margin="0,0,0,4"/>
-                        <TextBlock Text="Target" Foreground="{StaticResource Muted}"/>
+                        <TextBlock Text="Target" Foreground="{DynamicResource Muted}"/>
                         <TextBlock Text="{Binding Main.TargetFolder, TargetNullValue='— not set —'}" FontFamily="Consolas" TextWrapping="Wrap" Margin="0,0,0,6"/>
-                        <TextBlock Text="🔒 Protected (never changed; their songs are skipped)" Foreground="{StaticResource Muted}"/>
+                        <TextBlock Text="🔒 Protected (never changed; their songs are skipped)" Foreground="{DynamicResource Muted}"/>
                         <TextBlock Text="— none —" FontFamily="Consolas"
                                    Visibility="{Binding Main.HasProtectedFolders, Converter={StaticResource InvBoolToVis}}"/>
                         <ItemsControl ItemsSource="{Binding Main.ProtectedFolders}">
@@ -140,7 +171,7 @@
                                                 ToolTip="Stop protecting this folder"
                                                 Command="{Binding DataContext.RemoveProtectedCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
                                                 CommandParameter="{Binding}"/>
-                                        <TextBlock Text="🔒" Foreground="#B45309" Width="20"/>
+                                        <TextBlock Text="🔒" Foreground="{DynamicResource Warn}" Width="20"/>
                                         <TextBlock Text="{Binding}" FontFamily="Consolas" TextWrapping="Wrap"/>
                                     </DockPanel>
                                 </DataTemplate>
@@ -196,18 +227,18 @@
                                     On the phone: Settings → System → Developer options → <Bold>Wireless debugging</Bold> →
                                     tap <Bold>Pair device with QR code</Bold>, then scan this code with the scanner that opens.
                                 </TextBlock>
-                                <Border Background="#FFF4E5" BorderBrush="#F5C27A" BorderThickness="1" CornerRadius="4" Padding="8,5" Margin="0,0,0,8">
-                                    <TextBlock TextWrapping="Wrap" FontSize="12" Foreground="#7A4B00">
+                                <Border Background="{DynamicResource NoteBg}" BorderBrush="{DynamicResource NoteBorder}" BorderThickness="1" CornerRadius="4" Padding="8,5" Margin="0,0,0,8">
+                                    <TextBlock TextWrapping="Wrap" FontSize="12" Foreground="{DynamicResource NoteText}">
                                         ⚠ Don't use the Camera app, Google Lens or the Quick Settings QR scanner. They read this as a WiFi
                                         network and report a wrong WiFi password.
                                     </TextBlock>
                                 </Border>
-                                <Border BorderBrush="{StaticResource Border}" BorderThickness="1" HorizontalAlignment="Left" Background="White" Padding="4">
+                                <Border BorderBrush="{DynamicResource Border}" BorderThickness="1" HorizontalAlignment="Left" Background="#FFFFFF" Padding="4">
                                     <Image Source="{Binding QrImage}" Width="210" Height="210" RenderOptions.BitmapScalingMode="NearestNeighbor"/>
                                 </Border>
                                 <DockPanel Margin="0,6,0,0">
                                     <Button DockPanel.Dock="Right" Content="Cancel" Command="{Binding CancelQrPairingCommand}" Margin="6,0,0,0"/>
-                                    <TextBlock Text="{Binding QrStatus}" Foreground="{StaticResource Muted}" VerticalAlignment="Center" TextWrapping="Wrap"/>
+                                    <TextBlock Text="{Binding QrStatus}" Foreground="{DynamicResource Muted}" VerticalAlignment="Center" TextWrapping="Wrap"/>
                                 </DockPanel>
                             </StackPanel>
                             <Expander Header="Pair with a 6-digit code instead" Margin="0,8,0,0">
@@ -246,7 +277,7 @@
                                     </DockPanel>
                                     <Button Content="Find phones on this network" Command="{Binding DiscoverCommand}" HorizontalAlignment="Left" Margin="0,6,0,6"/>
                                     <ListBox ItemsSource="{Binding Discovered}" DisplayMemberPath="Display" MaxHeight="100" x:Name="DiscoveredList"
-                                             MouseDoubleClick="Discovered_DoubleClick" ToolTip="Double-click to fill in the address"/>
+                                             MouseDoubleClick="Discovered_DoubleClick" PreviewKeyDown="Discovered_PreviewKeyDown" ToolTip="Double-click or press Enter to fill in the address"/>
                                 </StackPanel>
                             </Expander>
                         </StackPanel>
@@ -255,10 +286,10 @@
                         <TextBlock x:Name="WifiStatusText" Text="{Binding WifiStatus}" TextWrapping="Wrap" Margin="0,10,0,0">
                             <TextBlock.Style>
                                 <Style TargetType="TextBlock">
-                                    <Setter Property="Foreground" Value="#1B5E20"/>
+                                    <Setter Property="Foreground" Value="{DynamicResource Good}"/>
                                     <Style.Triggers>
                                         <DataTrigger Binding="{Binding WifiStatusIsError}" Value="True">
-                                            <Setter Property="Foreground" Value="#B3261E"/>
+                                            <Setter Property="Foreground" Value="{DynamicResource Bad}"/>
                                         </DataTrigger>
                                         <DataTrigger Binding="{Binding WifiStatus}" Value="">
                                             <Setter Property="Visibility" Value="Collapsed"/>

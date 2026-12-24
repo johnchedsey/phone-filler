@@ -38,6 +38,8 @@ public sealed class Track
     public string FileName => System.IO.Path.GetFileName(Path);
     public string Folder => System.IO.Path.GetDirectoryName(Path) ?? "";
     public string EffectiveAlbumArtist => string.IsNullOrWhiteSpace(AlbumArtist) ? Artist : AlbumArtist;
+    /// <summary>The Library's Artists list and the Transfer page's artist search and random artist go by this: the Artist tag, or the album artist when that is empty.</summary>
+    public string ListArtist => string.IsNullOrWhiteSpace(Artist) ? AlbumArtist : Artist;
     public string DiscTrack => Disc > 0 ? $"{Disc}-{TrackNo:00}" : TrackNo > 0 ? TrackNo.ToString("00") : "";
 
     /// <summary>Groups tracks into albums: album artist + album + folder.</summary>

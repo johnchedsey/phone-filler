@@ -1,0 +1,17 @@
+<Window x:Class="PhoneFiller.App.Views.RenameWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Rename on phone" Width="460" SizeToContent="Height" ResizeMode="NoResize" ShowInTaskbar="False"
+        WindowStartupLocation="CenterOwner" Background="{DynamicResource Panel}" FontSize="13">
+    <StackPanel Margin="14">
+        <TextBlock Text="New name" Margin="0,0,0,4"/>
+        <TextBox x:Name="NameBox" TextChanged="NameBox_TextChanged" AutomationProperties.Name="New name"/>
+        <TextBlock x:Name="Problem" Foreground="{DynamicResource Bad}" TextWrapping="Wrap" Margin="0,4,0,0" MinHeight="18"/>
+        <TextBlock x:Name="DuplicateNote" Style="{StaticResource Hint}" Margin="0,2,0,0"
+                   Text="Phone Filler recognizes songs already on the phone by their file name and size. After a rename it may not know this one, and could send it again."/>
+        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,12,0,0">
+            <Button x:Name="OkButton" Content="Rename" IsDefault="True" Style="{StaticResource PrimaryButton}" Click="Ok_Click"/>
+            <Button Content="Cancel" IsCancel="True" Margin="0"/>
+        </StackPanel>
+    </StackPanel>
+</Window>

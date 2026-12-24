@@ -40,7 +40,12 @@ public partial class DeviceViewModel : ObservableObject
     {
         this.main = main;
         _connectAddress = main.Settings.LastWifiAddress ?? "";
+        _isInfoPanelVisible = main.Settings.ShowPhoneInfoPanel;
         main.PropertyChanged += OnMainPropertyChanged;
+        main.Transfer.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName is nameof(TransferViewModel.IsRunning) or nameof(TransferViewModel.IsPreparingSend)) ManageStateChanged();
+        };
     }
 
     public MainViewModel Main => main;
@@ -50,8 +55,8 @@ public partial class DeviceViewModel : ObservableObject
     public ObservableCollection<StorageRoot> Roots { get; } = [];
     public ObservableCollection<MdnsService> Discovered { get; } = [];
 
-    [ObservableProperty] private string _currentPath = RemotePath.InternalStorage;
-    [ObservableProperty] private FolderEntry? _selectedEntry;
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(ProtectButtonText))] private string _currentPath = RemotePath.InternalStorage;
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(ProtectButtonText))] private FolderEntry? _selectedEntry;
     [ObservableProperty] private string _newFolderName = "";
     [ObservableProperty] private string _browseStatus = "";
     [ObservableProperty] private bool _isBusy;
@@ -60,12 +65,25 @@ public partial class DeviceViewModel : ObservableObject
     [ObservableProperty] private string _pairCode = "";
     [ObservableProperty] private string _connectAddress;
 
+    /// <summary>The right-hand panel (current folders, USB and WiFi setup). Hidden, the folder list gets the whole width.</summary>
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(InfoPanelButtonText))] private bool _isInfoPanelVisible;
+
+    public string InfoPanelButtonText => IsInfoPanelVisible ? "Hide info panel ▸" : "◂ Show info panel";
+
+    [RelayCommand]
+    private void ToggleInfoPanel()
+    {
+        IsInfoPanelVisible = !IsInfoPanelVisible;
+        main.Settings.ShowPhoneInfoPanel = IsInfoPanelVisible;
+        main.SaveSettings();
+    }
+
     private string? Serial => main.SelectedDevice is { IsReady: true } d ? d.Serial : null;
 
     public void OnDeviceReady()
     {
         _ = LoadRootsAsync();
-        _ = NavigateAsync(main.TargetFolder != null ? RemotePath.Parent(main.TargetFolder) : RemotePath.InternalStorage);
+        _ = NavigateAsync(main.TargetFolder ?? RemotePath.InternalStorage);
     }
 
     private async Task LoadRootsAsync()
@@ -86,22 +104,45 @@ public partial class DeviceViewModel : ObservableObject
     public async Task NavigateAsync(string? path)
     {
         if (Serial is not { } s || string.IsNullOrWhiteSpace(path)) { BrowseStatus = "Connect a phone to browse its folders."; return; }
+        var request = ++_navigation;
+        bool Stale() => request != _navigation;
         IsBusy = true;
         try
         {
             var list = await main.Device.ListDirectoryAsync(s, path);
+            if (Stale()) return;
             CurrentPath = RemotePath.Normalize(path);
             _listing = list;
             ShowListing();
         }
         catch (Exception ex)
         {
-            BrowseStatus = "Cannot open folder: " + ex.Message;
+            if (!Stale()) BrowseStatus = "Cannot open folder: " + ex.Message;
         }
         finally
         {
-            IsBusy = false;
+            if (!Stale()) IsBusy = false;
         }
+    }
+
+    /// <summary>Bumped by every navigation and phone change, so a slow listing can't replace a newer one or show another phone's files.</summary>
+    private int _navigation;
+
+    /// <summary>The Go button: a typed path may have stray spaces around it, but the shown one is the folder's real name.</summary>
+    [RelayCommand]
+    private Task GoAsync(string? typed) => NavigateAsync(typed == CurrentPath ? typed : typed?.Trim());
+
+    /// <summary>Empties the list when the phone changes: its rows must never be used on another phone.</summary>
+    private void ClearListing()
+    {
+        _navigation++;
+        IsBusy = false;
+        _listing = null;
+        SelectedEntry = null;
+        Entries.Clear();
+        _selection = [];
+        CurrentPath = RemotePath.InternalStorage;
+        BrowseStatus = "";
     }
 
     private static bool SamePath(string? a, string? b) =>
@@ -177,7 +218,19 @@ public partial class DeviceViewModel : ObservableObject
                        (kept.Count > 0 ? $". Replace runs keep the protected {string.Join(", ", kept)}." : "");
     }
 
+    /// <summary>The protected folder that <see cref="ChosenFolder"/> is, or null when it isn't one itself.</summary>
+    private string? ChosenProtectedFolder => main.ProtectedFolders.FirstOrDefault(p => SamePath(p, ChosenFolder));
+
+    public string ProtectButtonText => ChosenProtectedFolder != null ? "Remove Protected Status" : "🔒  Add as PROTECTED folder";
+
+    /// <summary>The button under the folder list: protects the chosen folder, or stops protecting it if it already is.</summary>
     [RelayCommand]
+    private void ToggleProtected()
+    {
+        if (ChosenProtectedFolder is { } folder) RemoveProtected(folder);
+        else AddProtected();
+    }
+
     private void AddProtected()
     {
         var folder = RemotePath.Normalize(ChosenFolder);
@@ -212,10 +265,11 @@ public partial class DeviceViewModel : ObservableObject
     private void RemoveProtected(string? folder)
     {
         if (folder == null) return;
-        if (main.TargetFolder != null && RemotePath.IsSameOrInside(folder, main.TargetFolder) &&
-            MessageBox.Show($"{folder} is inside the target folder.\n\nWithout protection, the next Replace run will DELETE it " +
-                            "along with the rest of the target folder.\n\nStop protecting it?",
-                "Protected folder", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes)
+        var consequence = main.TargetFolder != null && RemotePath.IsSameOrInside(folder, main.TargetFolder)
+            ? "It is inside the target folder. Without protection, the next Replace run will DELETE it along with the rest of the target folder."
+            : "Phone Filler will no longer skip songs that are already in it.";
+        if (MessageBox.Show($"Are you sure you want to remove the protected status from this folder?\n\n{folder}\n\n{consequence}",
+                "Remove protected status", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes)
             return;
         main.SetFolders(main.TargetFolder, main.ProtectedFolders.Where(p => !SamePath(p, folder)).ToList());
         BrowseStatus = "No longer protected: " + folder;
@@ -253,12 +307,18 @@ public partial class DeviceViewModel : ObservableObject
     private void OnMainPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
         if (e.PropertyName is nameof(MainViewModel.ProtectedFolders) or nameof(MainViewModel.TargetFolder))
+        {
             ShowListing(); // keep the 🔒 / TARGET marks current
+            OnPropertyChanged(nameof(ProtectButtonText));
+            ManageStateChanged();
+        }
+        if (e.PropertyName is nameof(MainViewModel.SelectedDevice) or nameof(MainViewModel.HardwareId)) ClearListing();
         if (e.PropertyName is nameof(MainViewModel.SelectedDevice) or nameof(MainViewModel.DeviceReady) or nameof(MainViewModel.HardwareId))
         {
             OnPropertyChanged(nameof(IsWifiConnected));
             OnPropertyChanged(nameof(CanSwitchToWifi));
             OnPropertyChanged(nameof(WifiSummary));
+            ManageStateChanged();
         }
     }
 

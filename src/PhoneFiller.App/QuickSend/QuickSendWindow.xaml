@@ -7,7 +7,7 @@
         mc:Ignorable="d" d:DataContext="{d:DesignInstance qs:QuickSendViewModel}"
         Title="{Binding Title}" Icon="/Assets/app.ico" Width="480" SizeToContent="Height"
         ResizeMode="NoResize" WindowStartupLocation="CenterScreen" Topmost="True" ShowActivated="True"
-        Background="White">
+        Background="{DynamicResource Surface}">
     <StackPanel Margin="18,16">
         <DockPanel>
             <Image DockPanel.Dock="Left" Source="/Assets/app.ico" Width="36" Height="36" Margin="0,0,12,0" VerticalAlignment="Top"/>
@@ -18,7 +18,7 @@
                         <Style TargetType="TextBlock">
                             <Style.Triggers>
                                 <DataTrigger Binding="{Binding IsError}" Value="True">
-                                    <Setter Property="Foreground" Value="{StaticResource Bad}"/>
+                                    <Setter Property="Foreground" Value="{DynamicResource Bad}"/>
                                 </DataTrigger>
                             </Style.Triggers>
                         </Style>
@@ -28,7 +28,7 @@
         </DockPanel>
         <ProgressBar Height="10" Margin="0,12,0,4" Maximum="100" Value="{Binding Percent}" IsIndeterminate="{Binding IsIndeterminate}"
                      Visibility="{Binding IsError, Converter={StaticResource InvBoolToVis}}"/>
-        <TextBlock Text="{Binding Detail}" Foreground="{StaticResource Muted}" TextTrimming="CharacterEllipsis" FontSize="11.5"/>
+        <TextBlock Text="{Binding Detail}" Foreground="{DynamicResource Muted}" TextTrimming="CharacterEllipsis" FontSize="11.5"/>
         <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,12,0,0">
             <Button Content="Open Phone Filler" Command="{Binding OpenAppCommand}" Visibility="{Binding ShowOpenApp, Converter={StaticResource BoolToVis}}"/>
             <Button Command="{Binding CancelCommand}" Margin="0" MinWidth="80">

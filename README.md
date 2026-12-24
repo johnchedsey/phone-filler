@@ -33,7 +33,11 @@ Built for big libraries: it is tested with more than 50,000 tracks in mixed form
 - **Progress and resume.** Each transfer is saved to disk before any file is sent. If the cable is pulled or the PC
   sleeps, it picks up where it stopped.
 - **Fast library view.** Sort, search and group 50k+ tracks. Browse by artist and album, and see per-genre counts. Choose
-  which columns to show from the **Columns** button or by right-clicking a column heading.
+  which columns to show from the **Columns** button or by right-clicking a column heading. The transfer
+  queue has the same button, with its own choice.
+- **Light and dark mode.** Follows Windows, or choose one under **Settings › Appearance**.
+- **Works without a mouse.** See [Keyboard](#keyboard). Text and control colours are chosen to meet the WCAG 2.2 AA
+  contrast levels in both modes.
 - **Keeps itself up to date.** It watches your music folders, so added, changed and deleted files are picked up within
   seconds. It runs in the system tray and can start with Windows.
 - **Right-click send.** In File Explorer, "Send to phone" on audio files and "Send album to phone" on folders copy them
@@ -105,7 +109,7 @@ needed. It lasts until the phone restarts.
 
 On the **Phone** page, browse the phone's storage:
 - **🔒 Add as PROTECTED folder** on each folder holding music you keep long-term (optional; add as many as you like).
-  Remove one with the ✕ next to it under **Current folders**.
+  To stop protecting one, select it and click **Remove Protected Status**, or use the ✕ next to it under **Current folders**.
 - **Set as TARGET folder** on the folder that should receive the random picks, for example `Music/Random`.
 
 A protected folder may be inside the target: **Replace** then empties the target except for the protected folders. The
@@ -113,6 +117,11 @@ target itself can't be a protected folder or inside one. System folders (`DCIM`,
 `Movies`, `Podcasts` and the like, and anything in `Android/`) can't be the target either, because Replace would wipe them;
 a folder of your own inside one is fine. Folders are remembered per phone, whether it's connected by USB
 or WiFi.
+
+**Tidying up.** Inside the target folder you can also rename, move and delete files and folders: select rows (Ctrl or Shift
+for several) and use the buttons, the right-click menu, F2 or Delete. The rest of the phone can only be browsed, and
+protected folders stay untouched. Deleting is **permanent**, so it always asks first, with the number of files and their
+size. Nothing is overwritten, and changes wait while a transfer is running.
 
 ### 5. Fill it
 
@@ -125,7 +134,7 @@ or WiFi.
      always single tracks.
    - Under **Include tracks from these artists**, type a name to find an artist in your library, or click **🎲 Random
      artist**. Then set how many tracks you want from each. **Add artist tracks to queue** puts them in the queue without
-     any random tracks. The ✕ takes out just that artist.
+     any random tracks. The ✕ takes out just that artist, and **Clear all** takes out every one.
    - Click genres to cycle them between include only (✓), exclude (✕) and no filter.
    - Click **Preview** to fill the rest of the queue with random tracks, then **Start transfer**.
 
@@ -160,6 +169,20 @@ to phone**. On Windows 11 these are under **Show more options** (or Shift+right-
 them as a single transfer. Quick sends go to the target folder, skip anything already on the phone, and never overwrite.
 
 The menu points at the exe that registered it. If you move or rebuild the app elsewhere, click **Add** again.
+
+## Keyboard
+
+**Tab** and **Shift+Tab** move between controls, and the arrow keys move inside a list or grid. A coloured outline shows
+where you are.
+
+| Where | Keys |
+|---|---|
+| Library and queue grids | **F3** sorts by the current column; in the Library, **Shift+F3** adds it to the sort |
+| Any list or grid with a right-click menu | **Shift+F10** or the menu key opens it |
+| Transfer queue | **Delete** removes the selected tracks |
+| Genre lists | **Space** or **Enter** switches a genre between show, hide and no filter |
+| Artist search | **Enter** adds the first match, or the one you moved to |
+| Folders on the phone | **Enter** opens, **Backspace** goes up, **F2** renames, **Delete** deletes (after asking) |
 
 ## Running in the background
 

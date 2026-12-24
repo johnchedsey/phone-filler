@@ -5,6 +5,7 @@ using CommunityToolkit.Mvvm.Input;
 using Microsoft.Win32;
 using PhoneFiller.Core;
 using PhoneFiller.Core.Device;
+using PhoneFiller.Core.Settings;
 
 namespace PhoneFiller.App.ViewModels;
 
@@ -40,6 +41,21 @@ public partial class SettingsViewModel : ObservableObject
     [ObservableProperty] private double _downloadPercent;
     [ObservableProperty] private bool _watchLibrary;
     [ObservableProperty] private bool _startWithWindows;
+
+    public bool IsSystemTheme { get => _main.Settings.Theme == AppTheme.System; set { if (value) SetTheme(AppTheme.System); } }
+    public bool IsLightTheme { get => _main.Settings.Theme == AppTheme.Light; set { if (value) SetTheme(AppTheme.Light); } }
+    public bool IsDarkTheme { get => _main.Settings.Theme == AppTheme.Dark; set { if (value) SetTheme(AppTheme.Dark); } }
+
+    private void SetTheme(AppTheme theme)
+    {
+        if (_main.Settings.Theme == theme) return;
+        _main.Settings.Theme = theme;
+        _main.SaveSettings();
+        ThemeManager.Apply(theme);
+        OnPropertyChanged(nameof(IsSystemTheme));
+        OnPropertyChanged(nameof(IsLightTheme));
+        OnPropertyChanged(nameof(IsDarkTheme));
+    }
 
     partial void OnWatchLibraryChanged(bool value)
     {

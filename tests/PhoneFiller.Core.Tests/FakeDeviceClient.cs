@@ -32,6 +32,10 @@ public sealed class FakeDeviceClient : IDeviceClient
     public List<string> PushSerials { get; } = [];
     public Action<int>? OnPush { get; set; }
     public Action<int>? OnMove { get; set; }
+    /// <summary>Called before each delete takes effect; may throw or disconnect.</summary>
+    public Action<string>? OnDelete { get; set; }
+    /// <summary>When true, deletes never answer (until cancelled).</summary>
+    public bool DeletesHang { get; set; }
     private int _moves;
 
     public Task<double> MeasureSpeedAsync(string serial, CancellationToken ct = default)
@@ -141,17 +145,30 @@ public sealed class FakeDeviceClient : IDeviceClient
         EnsureConnected(serial);
         var f = RemotePath.Normalize(from);
         var t = RemotePath.Normalize(to);
-        if (Files.ContainsKey(t) || Dirs.Contains(t)) throw new DestinationExistsException(t); // like the real one: never overwrites
-        Files[t] = Files[f];
-        Files.Remove(f);
+        if (Exists(t)) throw new DestinationExistsException(t); // like the real one: never overwrites
+        if (!Exists(f)) throw new DeviceException("No such file or directory: " + f);
+        foreach (var (k, size) in Files.Where(x => RemotePath.IsSameOrInside(x.Key, f)).ToList())
+        {
+            Files.Remove(k);
+            Files[t + k[f.Length..]] = size;
+        }
+        foreach (var d in Dirs.Where(x => RemotePath.IsSameOrInside(x, f)).ToList())
+        {
+            Dirs.Remove(d);
+            Dirs.Add(t + d[f.Length..]);
+        }
         OnMove?.Invoke(++_moves);
         return Task.CompletedTask;
+
+        bool Exists(string p) => Files.Keys.Concat(Dirs).Any(x => RemotePath.IsSameOrInside(x, p));
     }
 
     public Task DeleteAsync(string serial, string path, CancellationToken ct = default)
     {
         EnsureConnected(serial);
         Deletes.Add(RemotePath.Normalize(path));
+        OnDelete?.Invoke(path);
+        if (DeletesHang) return Task.Delay(Timeout.Infinite, ct);
         foreach (var k in Files.Keys.Where(k => RemotePath.IsSameOrInside(k, path)).ToList()) Files.Remove(k);
         Dirs.RemoveWhere(d => RemotePath.IsSameOrInside(d, path));
         return Task.CompletedTask;

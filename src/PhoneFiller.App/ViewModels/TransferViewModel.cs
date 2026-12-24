@@ -81,6 +81,17 @@ public partial class TransferViewModel : ObservableObject
 
     public MainViewModel Main => _main;
     public ObservableCollection<QuotaItem> Quotas => _main.Quotas;
+
+    /// <summary>Queue columns the user hid; the view applies them.</summary>
+    public IReadOnlyCollection<string> HiddenColumns => _main.Settings.HiddenQueueColumns;
+
+    public void SaveHiddenColumns(IEnumerable<string> keys)
+    {
+        _main.Settings.HiddenQueueColumns = keys.ToList();
+        _main.SaveSettings();
+    }
+
+    public event Action? ArtistAdded { add => _main.QuotaAdded += value; remove => _main.QuotaAdded -= value; }
     /// <summary>The genre filter for the artist and random tracks; separate from the Library page's.</summary>
     public GenreFilterList Genres { get; }
     public ObservableCollection<FilterProfile> Profiles { get; } = [];
@@ -175,6 +186,9 @@ public partial class TransferViewModel : ObservableObject
         DropPlan(why);
     }
 
+    /// <summary>Files were renamed, moved or deleted on the Phone page: a preview made before that no longer holds.</summary>
+    public void OnPhoneFilesChanged() => InvalidatePlan("Files on the phone changed — click Preview again.");
+
     /// <summary>Takes the artist and random tracks out of the queue; the picks stay.</summary>
     private void DropPlan(string why)
     {
@@ -240,7 +254,7 @@ public partial class TransferViewModel : ObservableObject
     private void RemoveQuota(QuotaItem? q)
     {
         if (q == null) return;
-        PushUndo($"remove {q.Artist}", q);
+        PushUndo($"remove {q.Artist}", [q]);
         _main.Quotas.Remove(q);
         _main.SaveQuotas();
         ArtistStatus = "";
@@ -251,6 +265,20 @@ public partial class TransferViewModel : ObservableObject
             _drawnQuotas = _drawnQuotas.Where(d => !Is(d.Artist)).ToList();
             EditPlan(plan.Items.Where(i => i.Source != TrackSource.Artist || !Is(i.ForArtist)).ToList());
         }
+    }
+
+    /// <summary>The "Clear all" button: like removing every artist, but one Undo brings them all back.</summary>
+    [RelayCommand]
+    private void ClearAllArtists()
+    {
+        if (!CanEditQueue || _main.Quotas.Count == 0) return;
+        PushUndo("clear the artist list", _main.Quotas.ToList());
+        while (_main.Quotas.Count > 0) _main.Quotas.RemoveAt(_main.Quotas.Count - 1); // not Clear(): that wouldn't detach OnQuotaEdited
+        _main.SaveQuotas();
+        ArtistStatus = "";
+        _inputsVersion++;
+        _drawnQuotas = [];
+        if (Plan is { } plan) EditPlan(plan.Items.Where(i => i.Source != TrackSource.Artist).ToList());
     }
 
     /// <summary>Empties the artist list after a finished transfer. Saved profiles keep theirs.</summary>
@@ -332,8 +360,8 @@ public partial class TransferViewModel : ObservableObject
     /// <summary>A plan with everything needed to show, edit and start it again.</summary>
     private sealed record PlanState(SelectionPlan Plan, PlanStamp? Stamp, SelectionRequest? Request, List<string> Notes, IReadOnlyList<ArtistQuota> Drawn, FillSettings? FilledWith);
 
-    /// <summary>The queue before one change. <paramref name="Artist"/>: the line that change removed from the artist list.</summary>
-    private sealed record UndoStep(string What, IReadOnlyList<string> Picks, PlanState? Plan, IReadOnlyList<string> Removed, QuotaItem? Artist, int ArtistIndex);
+    /// <summary>The queue before one change. <paramref name="Artists"/>: the lines that change removed from the artist list, with their places in it, top first.</summary>
+    private sealed record UndoStep(string What, IReadOnlyList<string> Picks, PlanState? Plan, IReadOnlyList<string> Removed, IReadOnlyList<(QuotaItem Item, int Index)> Artists);
 
     private const int MaxUndo = 30;
     private readonly List<UndoStep> _undo = [];
@@ -349,10 +377,11 @@ public partial class TransferViewModel : ObservableObject
     }
 
     /// <summary>Remembers the queue as it is now. Call before changing it.</summary>
-    private void PushUndo(string what, QuotaItem? artist = null)
+    private void PushUndo(string what, IReadOnlyList<QuotaItem>? artists = null)
     {
         var plan = Plan is { } p ? new PlanState(p, _planStamp, _planRequest, _planNotes, _drawnQuotas, _filledWith) : null;
-        _undo.Add(new UndoStep(what, _queue.Paths.ToList(), plan, _removed.ToList(), artist, artist == null ? -1 : _main.Quotas.IndexOf(artist)));
+        _undo.Add(new UndoStep(what, _queue.Paths.ToList(), plan, _removed.ToList(),
+            (artists ?? []).Select(q => (q, _main.Quotas.IndexOf(q))).ToList()));
         if (_undo.Count > MaxUndo) _undo.RemoveAt(0);
         UndoChanged();
     }
@@ -367,7 +396,7 @@ public partial class TransferViewModel : ObservableObject
         for (var i = _undo.Count - 1; i >= 0; i--)
         {
             _undo[i] = _undo[i] with { Plan = null };
-            if (_undo[i].Artist == null && _undo[i].Picks.SequenceEqual(next, StringComparer.OrdinalIgnoreCase)) _undo.RemoveAt(i);
+            if (_undo[i].Artists.Count == 0 && _undo[i].Picks.SequenceEqual(next, StringComparer.OrdinalIgnoreCase)) _undo.RemoveAt(i);
             else next = _undo[i].Picks;
         }
         UndoChanged();
@@ -385,11 +414,10 @@ public partial class TransferViewModel : ObservableObject
         finally { _undoing = false; }
         _removed.Clear();
         _removed.UnionWith(step.Removed);
-        if (step.Artist is { } q && !_main.Quotas.Any(x => x.Artist.Equals(q.Artist, StringComparison.OrdinalIgnoreCase)))
-        {
-            _main.Quotas.Insert(Math.Clamp(step.ArtistIndex, 0, _main.Quotas.Count), q);
-            _main.SaveQuotas();
-        }
+        foreach (var (q, index) in step.Artists)
+            if (!_main.Quotas.Any(x => x.Artist.Equals(q.Artist, StringComparison.OrdinalIgnoreCase)))
+                _main.Quotas.Insert(Math.Clamp(index, 0, _main.Quotas.Count), q);
+        if (step.Artists.Count > 0) _main.SaveQuotas();
         if (step.Plan is { } old)
         {
             _planStamp = old.Stamp;

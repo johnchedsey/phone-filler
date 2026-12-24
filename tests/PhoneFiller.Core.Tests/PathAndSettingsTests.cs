@@ -28,6 +28,7 @@ public class PathAndSettingsTests
     [InlineData("/sdcard/Music", "/storage/emulated/0/Music")]
     [InlineData("/storage/self/primary/Music/", "/storage/emulated/0/Music")]
     [InlineData("\\storage\\emulated\\0\\\\x", "/storage/emulated/0/x")]
+    [InlineData("/sdcard/Music/Live ", "/storage/emulated/0/Music/Live ")] // another folder than "Live"
     public void Normalize_maps_aliases(string input, string expected) =>
         Assert.Equal(expected, RemotePath.Normalize(input));
 
@@ -89,7 +90,7 @@ public class PathAndSettingsTests
     {
         var path = Path.Combine(Path.GetTempPath(), $"pf-settings-{Guid.NewGuid():N}.json");
         var s = new AppSettings { LibraryRoots = [@"D:\Music"], ReserveGb = 2, MainWindow = new(-1700, 40, -100, 1000, true),
-            HiddenLibraryColumns = ["Path", "Bitrate"] };
+            HiddenLibraryColumns = ["Path", "Bitrate"], ShowPhoneInfoPanel = false, HiddenQueueColumns = ["Track.Genre"], Theme = AppTheme.Dark };
         s.Current.Quotas.Add(new("Radiohead", 5));
         s.ForDevice("HW1").TargetFolder = "/sdcard/Music/Random";
         SettingsStore.Save(s, path);
@@ -102,6 +103,9 @@ public class PathAndSettingsTests
         Assert.Equal(new WindowBounds(-1700, 40, -100, 1000, true), back.MainWindow); // negative = monitor left of the main one
         Assert.DoesNotContain("IsUsable", json);
         Assert.Equal(["Path", "Bitrate"], back.HiddenLibraryColumns);
+        Assert.False(back.ShowPhoneInfoPanel);
+        Assert.Equal(["Track.Genre"], back.HiddenQueueColumns);
+        Assert.Equal(AppTheme.Dark, back.Theme);
     }
 
     [Fact]
@@ -113,6 +117,8 @@ public class PathAndSettingsTests
         File.Delete(path);
         Assert.Null(back.MainWindow);
         Assert.Empty(back.HiddenLibraryColumns); // every column shown
+        Assert.True(back.ShowPhoneInfoPanel);
+        Assert.Equal(AppTheme.System, back.Theme);
         Assert.Equal(@"D:\Music", back.LibraryRoots.Single());
     }
 

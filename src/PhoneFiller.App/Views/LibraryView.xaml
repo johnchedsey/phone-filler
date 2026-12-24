@@ -26,7 +26,7 @@
             <Border Grid.Row="0" Style="{StaticResource Card}" Margin="0" Padding="8">
                 <local:GenreFilterView DataContext="{Binding Genres}"/>
             </Border>
-            <GridSplitter Grid.Row="1" HorizontalAlignment="Stretch" Background="Transparent"/>
+            <GridSplitter AutomationProperties.Name="Resize the genre and artist lists" Grid.Row="1" HorizontalAlignment="Stretch" Background="Transparent"/>
 
             <Border Grid.Row="2" Style="{StaticResource Card}" Margin="0" Padding="8">
                 <DockPanel>
@@ -40,7 +40,7 @@
                         <ListBox.ItemTemplate>
                             <DataTemplate DataType="{x:Type vm:ArtistFacet}">
                                 <DockPanel>
-                                    <TextBlock DockPanel.Dock="Right" Foreground="{StaticResource Muted}" Margin="6,0,0,0">
+                                    <TextBlock DockPanel.Dock="Right" Foreground="{DynamicResource Muted}" Margin="6,0,0,0">
                                         <Run Text="{Binding Albums, Mode=OneWay}"/>
                                         <Run Text="alb ·"/>
                                         <Run Text="{Binding Tracks, Mode=OneWay}"/>
@@ -52,7 +52,7 @@
                     </ListBox>
                 </DockPanel>
             </Border>
-            <GridSplitter Grid.Row="3" HorizontalAlignment="Stretch" Background="Transparent"/>
+            <GridSplitter AutomationProperties.Name="Resize the artist and album lists" Grid.Row="3" HorizontalAlignment="Stretch" Background="Transparent"/>
 
             <Border Grid.Row="4" Style="{StaticResource Card}" Margin="0" Padding="8">
                 <DockPanel>
@@ -62,16 +62,16 @@
             </Border>
         </Grid>
 
-        <GridSplitter Grid.Column="1" HorizontalAlignment="Stretch" Background="Transparent"/>
+        <GridSplitter AutomationProperties.Name="Resize the side panel" Grid.Column="1" HorizontalAlignment="Stretch" Background="Transparent"/>
 
         <!-- Grid -->
         <DockPanel Grid.Column="2">
-            <DockPanel DockPanel.Dock="Top" Margin="0,0,0,8">
+            <DockPanel DockPanel.Dock="Top" Margin="0,0,0,8" KeyboardNavigation.TabNavigation="Local">
                 <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
                     <Button x:Name="ColumnsButton" Content="Columns ▾" Click="ColumnsButton_Click" Margin="12,0,0,0"
                             ToolTip="Choose which columns to show (or right-click a column heading)"/>
                     <TextBlock Text="Group by" VerticalAlignment="Center" Margin="12,0,6,0"/>
-                    <ComboBox ItemsSource="{x:Static vm:LibraryViewModel.GroupOptions}" SelectedItem="{Binding GroupBy}" Width="120" Margin="0,0,12,0"/>
+                    <ComboBox AutomationProperties.Name="Group by" ItemsSource="{x:Static vm:LibraryViewModel.GroupOptions}" SelectedItem="{Binding GroupBy}" Width="120" Margin="0,0,12,0"/>
                     <Button Command="{Binding RescanCommand}" Margin="0">
                         <Button.Style>
                             <Style TargetType="Button" BasedOn="{StaticResource PrimaryButton}">
@@ -86,7 +86,7 @@
                     </Button>
                 </StackPanel>
                 <TextBlock Text="🔍" VerticalAlignment="Center" Margin="0,0,6,0"/>
-                <TextBox Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged}" ToolTip="Search artist, album, title, genre, year, filename (all words must match)"/>
+                <TextBox TabIndex="1" AutomationProperties.Name="Search the library" Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged}" ToolTip="Search artist, album, title, genre, year, filename (all words must match)"/>
             </DockPanel>
 
             <StackPanel DockPanel.Dock="Top" Margin="0,0,0,8" Visibility="{Binding IsScanning, Converter={StaticResource BoolToVis}}">
@@ -95,14 +95,14 @@
 
             <StackPanel DockPanel.Dock="Bottom" Margin="0,6,0,0">
                 <!-- Library "Send to phone" (and any other transfer): progress, then the result -->
-                <Border Background="#EEF2FF" CornerRadius="4" Padding="8,5" Margin="0,0,0,6"
+                <Border Background="{DynamicResource InfoStrip}" CornerRadius="4" Padding="8,5" Margin="0,0,0,6"
                         Visibility="{Binding Transfer.IsRunning, Converter={StaticResource BoolToVis}}">
                     <DockPanel>
                         <Button DockPanel.Dock="Right" Content="Cancel" Command="{Binding Transfer.CancelCommand}" Margin="8,0,0,0"/>
                         <TextBlock DockPanel.Dock="Top" TextTrimming="CharacterEllipsis">
                             <Run Text="📱 Sending to phone:" FontWeight="SemiBold"/>
                             <Run Text="{Binding Transfer.ProgressText, Mode=OneWay}"/>
-                            <Run Text="   " /><Run Text="{Binding Transfer.SpeedText, Mode=OneWay}" Foreground="{StaticResource Muted}"/>
+                            <Run Text="   " /><Run Text="{Binding Transfer.SpeedText, Mode=OneWay}" Foreground="{DynamicResource Muted}"/>
                         </TextBlock>
                         <ProgressBar Height="6" Margin="0,4,0,0" Value="{Binding Transfer.OverallPercent, Mode=OneWay}" Maximum="100"/>
                     </DockPanel>
@@ -110,7 +110,7 @@
                 <TextBlock Text="{Binding Transfer.SendStatus}" Margin="0,0,0,4" TextWrapping="Wrap">
                     <TextBlock.Style>
                         <Style TargetType="TextBlock">
-                            <Setter Property="Foreground" Value="#15803D"/>
+                            <Setter Property="Foreground" Value="{DynamicResource Good}"/>
                             <Style.Triggers>
                                 <DataTrigger Binding="{Binding Transfer.SendStatus}" Value="">
                                     <Setter Property="Visibility" Value="Collapsed"/>
@@ -126,7 +126,7 @@
                 <TextBlock Text="{Binding Transfer.QueueStatus}" Margin="0,0,0,4" TextWrapping="Wrap">
                     <TextBlock.Style>
                         <Style TargetType="TextBlock">
-                            <Setter Property="Foreground" Value="{StaticResource Good}"/>
+                            <Setter Property="Foreground" Value="{DynamicResource Good}"/>
                             <Style.Triggers>
                                 <DataTrigger Binding="{Binding Transfer.QueueStatus}" Value="">
                                     <Setter Property="Visibility" Value="Collapsed"/>
@@ -138,7 +138,7 @@
                 <TextBlock Text="{Binding Transfer.QueueWarning}" Margin="0,0,0,4" TextWrapping="Wrap">
                     <TextBlock.Style>
                         <Style TargetType="TextBlock">
-                            <Setter Property="Foreground" Value="#B45309"/>
+                            <Setter Property="Foreground" Value="{DynamicResource Warn}"/>
                             <Style.Triggers>
                                 <DataTrigger Binding="{Binding Transfer.QueueWarning}" Value="">
                                     <Setter Property="Visibility" Value="Collapsed"/>
@@ -148,28 +148,28 @@
                     </TextBlock.Style>
                 </TextBlock>
                 <DockPanel>
-                    <TextBlock DockPanel.Dock="Right" Text="{Binding ScanText}" Foreground="{StaticResource Muted}"/>
+                    <TextBlock DockPanel.Dock="Right" Text="{Binding ScanText}" Foreground="{DynamicResource Muted}"/>
                     <TextBlock Text="{Binding Status}"/>
                 </DockPanel>
                 <!-- Automatic updates: "Watching D:\Music · Auto-updated 2 min ago: +14 added, −3 removed" -->
-                <TextBlock Foreground="{StaticResource Muted}" FontSize="11.5" Margin="0,2,0,0" TextTrimming="CharacterEllipsis">
+                <TextBlock Foreground="{DynamicResource Muted}" FontSize="11.5" Margin="0,2,0,0" TextTrimming="CharacterEllipsis">
                     <Run Text="⟳"/>
                     <Run Text="{Binding WatchStatus, Mode=OneWay}"/>
                     <Run Text="{Binding AutoUpdateText, Mode=OneWay}"/>
                 </TextBlock>
             </StackPanel>
 
-            <DataGrid x:Name="TrackGrid" ItemsSource="{Binding Rows}" Sorting="Grid_Sorting" CanUserSortColumns="True" Background="White"
-                      MouseDoubleClick="Grid_MouseDoubleClick" ContextMenuOpening="Grid_ContextMenuOpening">
+            <DataGrid x:Name="TrackGrid" ItemsSource="{Binding Rows}" Sorting="Grid_Sorting" CanUserSortColumns="True" Background="{DynamicResource Surface}"
+                      MouseDoubleClick="Grid_MouseDoubleClick" ContextMenuOpening="Grid_ContextMenuOpening" PreviewKeyDown="Grid_PreviewKeyDown">
                 <DataGrid.GroupStyle>
                     <GroupStyle>
                         <GroupStyle.HeaderTemplate>
                             <DataTemplate>
-                                <Border Background="#EEF2FF" Padding="6,3">
+                                <Border Background="{DynamicResource InfoStrip}" Padding="6,3">
                                     <TextBlock FontWeight="SemiBold">
                                         <Run Text="{Binding Name, Mode=OneWay}"/>
-                                        <Run Text=" · " Foreground="{StaticResource Muted}"/>
-                                        <Run Text="{Binding ItemCount, Mode=OneWay}" Foreground="{StaticResource Muted}"/>
+                                        <Run Text=" · " Foreground="{DynamicResource Muted}"/>
+                                        <Run Text="{Binding ItemCount, Mode=OneWay}" Foreground="{DynamicResource Muted}"/>
                                     </TextBlock>
                                 </Border>
                             </DataTemplate>
@@ -201,6 +201,7 @@
                                   Command="{Binding PlacementTarget.DataContext.IncludeOnlyGenreCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
                                   CommandParameter="{Binding PlacementTarget.SelectedItem, RelativeSource={RelativeSource AncestorType=ContextMenu}}"/>
                         <Separator/>
+                        <MenuItem x:Name="SortMenuItem" InputGestureText="F3" Click="SortMenuItem_Click"/>
                         <MenuItem Header="Show in Explorer"
                                   Command="{Binding PlacementTarget.DataContext.OpenFolderCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
                                   CommandParameter="{Binding PlacementTarget.SelectedItem, RelativeSource={RelativeSource AncestorType=ContextMenu}}"/>

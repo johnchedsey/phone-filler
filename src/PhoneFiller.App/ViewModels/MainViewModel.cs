@@ -168,6 +168,9 @@ public partial class MainViewModel : ObservableObject
         Transfer.Genres.Rebuild(genres);
     }
 
+    /// <summary>An artist was added at the end of the list (not raised when a profile or Undo fills it).</summary>
+    public event Action? QuotaAdded;
+
     /// <summary>Adds an artist to the Transfer page's list; false if it is already there.</summary>
     public bool AddQuota(string artist, int count = 5)
     {
@@ -175,6 +178,7 @@ public partial class MainViewModel : ObservableObject
         if (existing != null) return false;
         Quotas.Add(new QuotaItem { Artist = artist, Count = count });
         SaveQuotas();
+        QuotaAdded?.Invoke();
         return true;
     }
 
@@ -267,6 +271,7 @@ public partial class MainViewModel : ObservableObject
             if (!Devices.Any(d => d.IsReady)) _ = TryReconnectWifiAsync();
             // A quick-send from Explorer may have started or finished a job for this phone meanwhile.
             if (DeviceReady && !Transfer.IsRunning) CheckForUnfinishedJobs();
+            DevicePage.ManageStateChanged();
         }
         finally
         {

@@ -75,6 +75,41 @@
                                 <RadioButton Content="Single tracks" IsChecked="{Binding AlbumMode, Converter={x:Static vm:Inverters.Bool}}" Margin="0,0,14,0"/>
                                 <RadioButton Content="Whole albums" IsChecked="{Binding AlbumMode}"/>
                             </StackPanel>
+                            <StackPanel Orientation="Horizontal" Margin="0,4,0,0" IsEnabled="{Binding AlbumMode, Converter={x:Static vm:Inverters.Bool}}">
+                                <TextBlock Text="Song length" Width="80" VerticalAlignment="Center"/>
+                                <TextBlock Text="Min" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                                <TextBox AutomationProperties.Name="Minimum song length, hours, minutes, seconds" Text="{Binding MinLength, UpdateSourceTrigger=LostFocus}"
+                                         Width="74" TextAlignment="Center" KeyDown="Count_KeyDown" ToolTip="Shortest random track, as hh.mm.ss. Empty = no minimum."/>
+                                <TextBlock Text="Max" VerticalAlignment="Center" Margin="14,0,6,0"/>
+                                <TextBox AutomationProperties.Name="Maximum song length, hours, minutes, seconds" Text="{Binding MaxLength, UpdateSourceTrigger=LostFocus}"
+                                         Width="74" TextAlignment="Center" KeyDown="Count_KeyDown" ToolTip="Longest random track, as hh.mm.ss. Empty = no maximum."/>
+                            </StackPanel>
+                            <TextBlock Margin="80,3,0,0">
+                                <TextBlock.Style>
+                                    <Style TargetType="TextBlock" BasedOn="{StaticResource Hint}">
+                                        <Setter Property="Text" Value="hh.mm.ss, e.g. 00.10.00 for 10 minutes. Empty = no limit. Only for random tracks."/>
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding AlbumMode}" Value="True">
+                                                <Setter Property="Text" Value="Not used for whole albums: they are sent complete, so some songs may be longer or shorter."/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </TextBlock.Style>
+                            </TextBlock>
+                            <TextBlock Text="{Binding LengthStatus}" TextWrapping="Wrap" Foreground="{DynamicResource Warn}" Margin="80,3,0,0">
+                                <TextBlock.Style>
+                                    <Style TargetType="TextBlock">
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding LengthStatus}" Value="">
+                                                <Setter Property="Visibility" Value="Collapsed"/>
+                                            </DataTrigger>
+                                            <DataTrigger Binding="{Binding AlbumMode}" Value="True">
+                                                <Setter Property="Visibility" Value="Collapsed"/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </TextBlock.Style>
+                            </TextBlock>
                         </StackPanel>
                     </Border>
 
@@ -192,7 +227,7 @@
                                 <Button DockPanel.Dock="Right" Content="Save current as" Command="{Binding SaveProfileCommand}" Margin="6,0,0,0"/>
                                 <TextBox TabIndex="1" AutomationProperties.Name="Name for the profile" Text="{Binding ProfileName, UpdateSourceTrigger=PropertyChanged}"/>
                             </DockPanel>
-                            <TextBlock Style="{StaticResource Hint}" Text="A profile stores genres, artist quotas, mode and size." Margin="0,4,0,0"/>
+                            <TextBlock Style="{StaticResource Hint}" Text="A profile stores genres, artist quotas, mode, size and song length." Margin="0,4,0,0"/>
                         </StackPanel>
                     </Border>
                 </StackPanel>
@@ -334,6 +369,7 @@
                     <DataGridTextColumn Header="Album" Binding="{Binding Track.Album, Mode=OneTime}" SortMemberPath="Track.Album" Width="150"/>
                     <DataGridTextColumn Header="Title" Binding="{Binding Track.Title, Mode=OneTime}" SortMemberPath="Track.Title" Width="170"/>
                     <DataGridTextColumn Header="Genre" Binding="{Binding Track.Genre, Mode=OneTime}" SortMemberPath="Track.Genre" Width="100"/>
+                    <DataGridTextColumn Header="Length" Binding="{Binding Track.Duration, Mode=OneTime, Converter={StaticResource Duration}}" SortMemberPath="Track.Duration" Width="62"/>
                     <DataGridTextColumn Header="Size" Binding="{Binding Track.Size, Mode=OneTime, Converter={StaticResource Bytes}}" SortMemberPath="Track.Size" Width="70"/>
                     <DataGridTextColumn Header="Phone path" Binding="{Binding RemotePath, Mode=OneTime}" SortMemberPath="RemotePath" Width="500"/>
                 </DataGrid.Columns>

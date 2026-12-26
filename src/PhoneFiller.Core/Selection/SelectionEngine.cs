@@ -43,6 +43,8 @@ public sealed class SelectionRequest
     /// <summary>How the random part is filled. Picked and artist tracks are always single tracks.</summary>
     public SelectionMode Mode { get; init; } = SelectionMode.Tracks;
     public GenreFilter Genres { get; init; } = new();
+    /// <summary>Song lengths allowed for random single tracks. Picked tracks, artist tracks and whole albums may be any length.</summary>
+    public LengthFilter Length { get; init; } = new();
     public IReadOnlyList<ArtistQuota> Quotas { get; init; } = [];
     /// <summary>Contents of the protected folders: these tracks are never selected, and no path is planned inside them.</summary>
     public DeviceIndex Protected { get; init; } = DeviceIndex.Empty;
@@ -145,7 +147,10 @@ public static class SelectionEngine
                     units.Add(new Unit(tracks));
             }
         }
-        var eligibleTracks = units.Sum(u => u.Tracks.Count);
+        // The length limits are for random single tracks only (whole albums stay whole), so they are applied in step 4
+        // and not to the units, which the artist quotas use too.
+        var length = r.Mode == SelectionMode.Tracks ? r.Length : new LengthFilter();
+        var eligibleTracks = units.Sum(u => u.Tracks.Count(length.Passes));
 
         bool TryTake(Unit u, TrackSource source, string? forArtist = null)
         {
@@ -192,6 +197,14 @@ public static class SelectionEngine
                     : $"Only {got} of {q.Count} tracks for '{q.Artist}' fit or were available.");
         }
 
+        var noneOfLength = eligibleTracks == 0 && units.Count > 0; // the other filters did leave some
+        if (r.Draw == DrawParts.All && !filledByPicks && !length.IsEmpty)
+        {
+            var unknown = units.Sum(u => u.Tracks.Count(t => t.DurationMs <= 0));
+            if (unknown > 0) warnings.Add($"{unknown:N0} track(s) of unknown length were left out of the random part.");
+            if (noneOfLength) warnings.Add("No tracks are within the song length range, so no random tracks were added.");
+        }
+
         // 4. Random fill up to the cap. An album that an artist track was taken from offers the rest of its tracks.
         if (r.Mode == SelectionMode.Albums)
         {
@@ -200,7 +213,7 @@ public static class SelectionEngine
         }
         if (r.Draw != DrawParts.All) KeepPart(TrackSource.Random);
         if (dropped > 0) warnings.Add($"{dropped:N0} artist or random track(s) were taken out of the queue to stay within the size limit.");
-        var rest = r.Draw == DrawParts.All ? units.Where(u => !u.Taken).ToArray() : [];
+        var rest = r.Draw == DrawParts.All ? units.Where(u => !u.Taken && u.Tracks.All(length.Passes)).ToArray() : [];
         rng.Shuffle(rest);
         int skipStreak = 0;
         long nearlyFull = cap / 100;
@@ -215,7 +228,7 @@ public static class SelectionEngine
         var used = new HashSet<string>(r.ExistingTarget?.Paths ?? [], StringComparer.OrdinalIgnoreCase);
         var items = chosen.Select(c => new PlannedItem(c.Track, BuildRemotePath(r.TargetRoot, c.Track, used, r.Protected.Roots), c.Source, c.ForArtist)).ToList();
 
-        if (items.Count == 0 && r.Draw == DrawParts.All) warnings.Add(eligibleTracks == 0 ? "No tracks match the current filters." : "Nothing fits under the size cap.");
+        if (items.Count == 0 && r.Draw == DrawParts.All && !noneOfLength) warnings.Add(eligibleTracks == 0 ? "No tracks match the current filters." : "Nothing fits under the size cap.");
 
         return new SelectionPlan
         {

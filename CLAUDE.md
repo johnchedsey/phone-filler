@@ -35,6 +35,9 @@ Windows desktop app that indexes a large PC music library (50k+ tracks, mixed fo
      obeys the Transfer genre filter.
   3. **Random**: fills the rest. Reroll changes only this part; the artist tracks have their own seed and a
      "Choose different tracks" button.
+     - **Song length** (`LengthFilter`, min and max as `hh.mm.ss`, saved in profiles) limits only this part, and
+       only single tracks. Tracks of unknown length are left out while a limit is set. **It doesn't apply to whole
+       albums** (the user's decision): they are sent complete, and the boxes are greyed out.
 - **The random part is purely random** (no "recently sent" weighting). Both seeds are shown so a run can be reproduced.
 - **Two separate genre filters.** The Library's only changes what is shown there (`AppSettings.LibraryIncludeGenres` /
   `LibraryExcludeGenres`). The Transfer page's decides the artist and random tracks (`Current`, saved in profiles).
@@ -220,8 +223,8 @@ dotnet publish src/PhoneFiller.App -c Release -r win-x64 --self-contained -p:Pub
   - Edits to the queue never empty it. Adding or removing a track, or removing an artist, changes the plan in place
     (`EditPlan`, `DrawParts.None`: nothing new is drawn). "Add artist tracks to queue" uses `DrawParts.Artists` (keeps the
     random tracks, adds none). Other artist-list changes only show a reminder. Each artist's draw is seeded separately
-    (`SelectionEngine.SeedFor`), so the other artists keep their tracks. Changing Max data, the random fill type or
-    the genre filter leaves the queue as it is too (`OnFillSettingsChanged`): they only affect the next fill. Only phone,
+    (`SelectionEngine.SeedFor`), so the other artists keep their tracks. Changing Max data, the random fill type,
+    the song length or the genre filter leaves the queue as it is too (`OnFillSettingsChanged`): they only affect the next fill. Only phone,
     folder and Add/Replace changes invalidate the plan.
   - `LibraryViewModel.Refresh` filters and sorts on the thread pool; only the newest result is shown.
 - **Tray and lifetime** (`App.xaml.cs`, `Tray/TrayIcon.cs`, `SingleInstance.cs`, `StartupRegistration.cs`):

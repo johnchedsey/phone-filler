@@ -13,6 +13,12 @@ public sealed class FilterProfile
     public List<ArtistQuota> Quotas { get; set; } = [];
     public SelectionMode Mode { get; set; } = SelectionMode.Tracks;
     public double CapGb { get; set; } = 50;
+    /// <summary>Song length limits for random single tracks (not whole albums); null = no limit.</summary>
+    public int? MinLengthSeconds { get; set; }
+    public int? MaxLengthSeconds { get; set; }
+
+    [JsonIgnore]
+    public LengthFilter Length => new(MinLengthSeconds, MaxLengthSeconds);
 }
 
 /// <summary>Per-phone folders, keyed by hardware id so they survive switching USB ↔ WiFi.</summary>

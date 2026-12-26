@@ -142,8 +142,53 @@ public partial class TransferViewModel : ObservableObject
         OnFillSettingsChanged();
     }
 
+    /// <summary>Shortest random track as "hh.mm.ss"; empty = no limit. Always raises a change, so the box shows the tidied or restored text.</summary>
+    public string MinLength
+    {
+        get => LengthFilter.Format(_main.Settings.Current.MinLengthSeconds);
+        set => SetLength(value, isMax: false);
+    }
+
+    /// <summary>Longest random track; see <see cref="MinLength"/>.</summary>
+    public string MaxLength
+    {
+        get => LengthFilter.Format(_main.Settings.Current.MaxLengthSeconds);
+        set => SetLength(value, isMax: true);
+    }
+
+    /// <summary>The limits in use: none for whole albums, which are sent complete whatever their songs' lengths.</summary>
+    private LengthFilter ActiveLength => AlbumMode ? new LengthFilter() : _main.Settings.Current.Length;
+
+    /// <summary>What is wrong with the length limits, or empty.</summary>
+    [ObservableProperty] private string _lengthStatus = "";
+
+    private void SetLength(string text, bool isMax)
+    {
+        var c = _main.Settings.Current;
+        if (LengthFilter.TryParse(text, out var seconds)) SetLengths(isMax ? c.MinLengthSeconds : seconds, isMax ? seconds : c.MaxLengthSeconds);
+        else
+        {
+            LengthStatus = $"\"{text.Trim()}\" isn't a length. Type it as hh.mm.ss, for example 00.10.00.";
+            OnPropertyChanged(isMax ? nameof(MaxLength) : nameof(MinLength));
+        }
+    }
+
+    private void SetLengths(int? min, int? max)
+    {
+        var c = _main.Settings.Current;
+        var changed = c.Length != new LengthFilter(min, max);
+        c.MinLengthSeconds = min;
+        c.MaxLengthSeconds = max;
+        LengthStatus = min > max ? "The minimum is longer than the maximum, so no song can match." : "";
+        OnPropertyChanged(nameof(MinLength));
+        OnPropertyChanged(nameof(MaxLength));
+        if (!changed) return;
+        _main.SaveSettings();
+        OnFillSettingsChanged();
+    }
+
     /// <summary>
-    /// Max data, the random fill type and the genre filter only decide what the next fill adds. The queue built so far
+    /// Max data, the random fill type, the length limits and the genre filter only decide what the next fill adds. The queue built so far
     /// stays as it is; <see cref="UpdateWarnings"/> says when it no longer matches the settings.
     /// </summary>
     private void OnFillSettingsChanged()
@@ -487,7 +532,7 @@ public partial class TransferViewModel : ObservableObject
     /// <summary>What the current plan was made from, so it can be edited without reading the phone again.</summary>
     private SelectionRequest? _planRequest;
     private List<string> _planNotes = [];
-    private sealed record FillSettings(SelectionMode Mode, double CapGb, GenreFilter Genres);
+    private sealed record FillSettings(SelectionMode Mode, double CapGb, GenreFilter Genres, LengthFilter Length);
     /// <summary>The settings the queue was last filled with.</summary>
     private FillSettings? _filledWith;
     /// <summary>The artist list that the queue's artist tracks were drawn for.</summary>
@@ -560,7 +605,7 @@ public partial class TransferViewModel : ObservableObject
             var hasRandom = plan.Items.Any(i => i.Source == TrackSource.Random);
             var genres = Genres.Filter;
             var genresChanged = !filled.Genres.Include.SetEquals(genres.Include) || !filled.Genres.Exclude.SetEquals(genres.Exclude);
-            if (hasRandom && (filled.Mode != _main.Settings.Current.Mode || filled.CapGb != CapGb || genresChanged))
+            if (hasRandom && (filled.Mode != _main.Settings.Current.Mode || filled.CapGb != CapGb || filled.Length != ActiveLength || genresChanged))
                 lines = lines.Append("The random fill settings changed. The queue stays as it is; click Preview to fill it again with the new settings.");
             else if (genresChanged && plan.Items.Any(i => i.Source == TrackSource.Artist))
                 lines = lines.Append("The genre filter changed. The queue stays as it is; click \"Add artist tracks to queue\" to choose those tracks again.");
@@ -634,7 +679,7 @@ public partial class TransferViewModel : ObservableObject
                           "It can't be started; connect the phone and click Preview again.");
             }
 
-            var fill = new FillSettings(_main.Settings.Current.Mode, CapGb, Genres.Filter);
+            var fill = new FillSettings(_main.Settings.Current.Mode, CapGb, Genres.Filter, ActiveLength);
             var picked = PickedTracks();
             if (_queue.Paths.Count - picked.Count is > 0 and var missing)
                 notes.Add($"{missing:N0} picked track(s) are no longer in the library and won't be sent.");
@@ -650,6 +695,7 @@ public partial class TransferViewModel : ObservableObject
                 Seed = Seed,
                 Mode = AlbumMode ? SelectionMode.Albums : SelectionMode.Tracks,
                 Genres = Genres.Filter,
+                Length = fill.Length,
                 Quotas = _main.Settings.Current.Quotas.ToList(),
                 Draw = draw,
                 Keep = Plan?.Items ?? [],
@@ -986,6 +1032,8 @@ public partial class TransferViewModel : ObservableObject
             Quotas = [.. c.Quotas],
             Mode = c.Mode,
             CapGb = c.CapGb,
+            MinLengthSeconds = c.MinLengthSeconds,
+            MaxLengthSeconds = c.MaxLengthSeconds,
         };
         _main.Settings.Profiles.RemoveAll(x => x.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
         _main.Settings.Profiles.Add(p);
@@ -1008,6 +1056,7 @@ public partial class TransferViewModel : ObservableObject
         _main.SaveQuotas();
         AlbumMode = p.Mode == SelectionMode.Albums;
         CapGb = p.CapGb;
+        SetLengths(p.MinLengthSeconds, p.MaxLengthSeconds);
         ProfileName = p.Name;
         AddLog($"Loaded profile '{p.Name}'.");
     }

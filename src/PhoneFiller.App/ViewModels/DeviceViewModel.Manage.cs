@@ -8,7 +8,7 @@ using PhoneFiller.Core.Transfer;
 
 namespace PhoneFiller.App.ViewModels;
 
-/// <summary>Rename, move and delete inside the target folder. The rules live in <see cref="PhoneFileManager"/>.</summary>
+/// <summary>Rename, move and delete inside the target folder, also in folders unlocked inside a protected one. The rules live in <see cref="PhoneFileManager"/>.</summary>
 public partial class DeviceViewModel
 {
     /// <summary>Every highlighted row (<see cref="SelectedEntry"/> is only the first).</summary>
@@ -30,6 +30,9 @@ public partial class DeviceViewModel
         OnPropertyChanged(nameof(CanRename));
         OnPropertyChanged(nameof(CanSetFolder));
         OnPropertyChanged(nameof(ManageHint));
+        OnPropertyChanged(nameof(UnlockButtonText));
+        OnPropertyChanged(nameof(UnlockToolTip));
+        ToggleUnlockCommand.NotifyCanExecuteChanged();
         RenameEntryCommand.NotifyCanExecuteChanged();
         MoveEntriesCommand.NotifyCanExecuteChanged();
         DeleteEntriesCommand.NotifyCanExecuteChanged();
@@ -42,7 +45,8 @@ public partial class DeviceViewModel
         : main.Transfer.IsRunning || main.Transfer.IsPreparingSend || DeviceLease.IsHeld(AppPaths.LocksDir, hw)
             ? "A transfer is running. Files can be changed when it has finished."
         : _selection.Count == 0 ? "Select rows inside the target folder to rename, move or delete them (Ctrl or Shift for several)."
-        : _selection.Select(e => PhoneFileManager.BlockedReason(e.FullPath, main.TargetFolder, main.ProtectedFolders)).FirstOrDefault(r => r != null);
+        : _selection.Select(e => PhoneFileManager.BlockedReason(e.FullPath, main.TargetFolder, main.ProtectedFolders, main.UnlockedFolders)).FirstOrDefault(r => r != null)
+          is { } why ? why + (!WillLock && CanToggleUnlock ? " Unlock it to change it." : "") : null;
 
     public bool CanManage => ManageBlockedReason == null;
     public bool CanRename => CanManage && _selection.Count == 1;
@@ -60,7 +64,8 @@ public partial class DeviceViewModel
     private ManageContext? Capture()
     {
         if (!CanManage || Serial is not { } serial || main.HardwareId is not { } hw || main.TargetFolder is not { } target) return null;
-        var manager = new PhoneFileManager(main.DeviceFor(hw), serial, hw, target, () => main.ProtectedFor(hw), AppPaths.LocksDir);
+        var manager = new PhoneFileManager(main.ManualDeviceFor(hw), serial, hw, target, () => main.ProtectedFor(hw), AppPaths.LocksDir,
+            () => main.UnlockedFor(hw));
         return new ManageContext(manager, serial, hw, target, _selection.Select(e => e.Entry).ToList());
     }
 
@@ -70,17 +75,30 @@ public partial class DeviceViewModel
         if (Capture() is not { Entries: [var entry] } c) return;
         var dialog = new RenameWindow(entry.Name, entry.IsDirectory) { Owner = Application.Current.MainWindow };
         if (dialog.ShowDialog() != true || dialog.NewName == entry.Name) return;
-        await RunManageAsync(c, "Rename", "Renamed", $" -> {dialog.NewName}", _ => c.Manager.RenameAsync(entry.FullPath, dialog.NewName));
+        await RunManageAsync(c, "Rename", "Renamed", $" -> {dialog.NewName}", _ => c.Manager.RenameAsync(entry.FullPath, dialog.NewName),
+            (unlocked, done) => done.Count == 0 ? [.. unlocked ?? []] : ProtectedPaths.UnlockedAfterRename(unlocked, entry.FullPath,
+                RemotePath.Combine(RemotePath.Parent(entry.FullPath), RemotePath.Compose(dialog.NewName))));
     }
 
     [RelayCommand(CanExecute = nameof(CanManage))]
     private async Task MoveEntriesAsync()
     {
         if (Capture() is not { } c) return;
-        var dialog = new MoveToWindow(main.DeviceFor(c.HardwareId), c.Serial, c.Target, main.ProtectedFor(c.HardwareId), c.Paths, CurrentPath)
+        var dialog = new MoveToWindow(main.DeviceFor(c.HardwareId), c.Serial, c.Target, main.ProtectedFor(c.HardwareId),
+                main.UnlockedFor(c.HardwareId), c.Paths, CurrentPath)
             { Owner = Application.Current.MainWindow };
         if (dialog.ShowDialog() != true) return;
-        await RunManageAsync(c, "Move", "Moved", $" -> {dialog.Destination}", p => c.Manager.MoveAsync(c.Paths, dialog.Destination, p));
+        var losing = PhoneFileManager.LosingProtection(c.Paths, dialog.Destination, main.ProtectedFor(c.HardwareId));
+        if (losing.Count > 0 && MessageBox.Show(
+                $"This moves {(losing.Count == 1 ? $"\"{RemotePath.FileName(losing[0])}\"" : $"{losing.Count:N0} items")} out of a protected folder, to\n\n{dialog.Destination}\n\n" +
+                "That folder isn't protected, so the next Replace run will DELETE what you move there.\n\nMove anyway?",
+                "Move out of a protected folder", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes)
+        {
+            BrowseStatus = "Nothing was moved.";
+            return;
+        }
+        await RunManageAsync(c, "Move", "Moved", $" -> {dialog.Destination}", p => c.Manager.MoveAsync(c.Paths, dialog.Destination, p),
+            ProtectedPaths.UnlockedAfterRemoval);
     }
 
     [RelayCommand(CanExecute = nameof(CanManage))]
@@ -103,18 +121,23 @@ public partial class DeviceViewModel
         var inside = contents.Folders > 0 ? $"{contents.TotalFiles:N0} file{(contents.TotalFiles == 1 ? "" : "s")} in total, " : "";
         var names = string.Join("\n", c.Entries.Take(10).Select(e => "    " + e.Name));
         if (c.Entries.Count > 10) names += $"\n    … and {c.Entries.Count - 10:N0} more";
-        if (MessageBox.Show($"Permanently delete {what} from the phone ({inside}{Fmt.Bytes(contents.Bytes)})?\n\n{names}\n\nThis can't be undone.",
+        var kept = c.Paths.Any(p => ProtectedPaths.IsProtected(p, main.ProtectedFor(c.HardwareId)))
+            ? "🔓 This is music from a protected folder that you unlocked.\n\n" : "";
+        if (MessageBox.Show($"Permanently delete {what} from the phone ({inside}{Fmt.Bytes(contents.Bytes)})?\n\n{names}\n\n{kept}This can't be undone.",
                 "Delete from phone", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes)
         {
             BrowseStatus = "Nothing was deleted.";
             return;
         }
-        await RunManageAsync(c, "Delete", "Deleted", "", p => c.Manager.DeleteAsync(c.Paths, p));
+        await RunManageAsync(c, "Delete", "Deleted", "", p => c.Manager.DeleteAsync(c.Paths, p),
+            ProtectedPaths.UnlockedAfterRemoval);
     }
 
     private static string Plural(int n, string noun) => n == 0 ? "" : $"{n:N0} {noun}{(n == 1 ? "" : "s")}";
 
-    private async Task RunManageAsync(ManageContext c, string title, string verb, string logDetail, Func<IProgress<int>, Task<ManageResult>> work)
+    /// <param name="unlockedAfter">The phone's unlocked folders after the items in the second argument were changed.</param>
+    private async Task RunManageAsync(ManageContext c, string title, string verb, string logDetail, Func<IProgress<int>, Task<ManageResult>> work,
+        Func<IEnumerable<string>?, IReadOnlyCollection<string>, IReadOnlyList<string>> unlockedAfter)
     {
         if (IsManaging) return;
         string status;
@@ -126,6 +149,7 @@ public partial class DeviceViewModel
             var progress = new Progress<int>(n => { if (IsManaging) BrowseStatus = $"{title}: {n:N0} of {c.Entries.Count:N0}"; });
             var r = await work(progress);
             status = $"{verb} {r.Done.Count:N0} of {c.Entries.Count:N0}.";
+            main.SetUnlocked(c.HardwareId, [.. unlockedAfter(main.UnlockedFor(c.HardwareId), r.Done)]);
             AppLog.Write($"[phone files] {verb}: {string.Join(" | ", r.Done)}{logDetail}" +
                          string.Concat(r.Failed.Select(f => $"\n  failed: {f.Path}: {f.Reason}")) +
                          (r.NotTried.Count > 0 ? $"\n  not tried: {string.Join(" | ", r.NotTried)}" : ""));

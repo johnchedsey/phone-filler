@@ -110,6 +110,7 @@ needed. It lasts until the phone restarts.
 On the **Phone** page, browse the phone's storage:
 - **🔒 Add as PROTECTED folder** on each folder holding music you keep long-term (optional; add as many as you like).
   To stop protecting one, select it and click **Remove Protected Status**, or use the ✕ next to it under **Current folders**.
+- **🔓 Unlock for changes** on folders *inside* a protected one that you want to tidy up yourself (see below).
 - **Set as TARGET folder** on the folder that should receive the random picks, for example `Music/Random`.
 
 A protected folder may be inside the target: **Replace** then empties the target except for the protected folders. The
@@ -122,6 +123,12 @@ or WiFi.
 for several) and use the buttons, the right-click menu, F2 or Delete. The rest of the phone can only be browsed, and
 protected folders stay untouched. Deleting is **permanent**, so it always asks first, with the number of files and their
 size. Nothing is overwritten, and changes wait while a transfer is running.
+
+**Tidying up inside a protected folder.** Select one or more folders in it, such as an artist or an album, and click
+**🔓 Unlock for changes**. You can then rename, move and delete them and what is in them, while the rest of the protected folder
+stays locked. This only allows what you do by hand: **Replace** still keeps the unlocked folders, and nothing is sent to them.
+They stay unlocked until you click **🔒 Lock again** or the ✕ under **Current folders**. If you move music out to a folder that
+isn't protected, the app warns you, because the next Replace would delete it.
 
 ### 5. Fill it
 

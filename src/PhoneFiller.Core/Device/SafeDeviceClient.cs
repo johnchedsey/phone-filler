@@ -6,8 +6,20 @@ public sealed class ProtectedPathException(string message) : DeviceException(mes
 /// Decorator that enforces the safety rule centrally: no write, move or delete may touch the
 /// protected folders (or any folder that contains one). All app code talks to the phone through this.
 /// </summary>
-public sealed class SafeDeviceClient(IDeviceClient inner, Func<IReadOnlyCollection<string>> protectedFolders) : IDeviceClient
+/// <param name="unlockedFolders">Folders inside a protected one that may be changed all the same. Only for what the user does
+/// by hand on the Phone page (<see cref="PhoneFileManager"/>, "New folder here"): transfers must leave this out.</param>
+public sealed class SafeDeviceClient(
+    IDeviceClient inner, Func<IReadOnlyCollection<string>> protectedFolders, Func<IReadOnlyCollection<string>>? unlockedFolders = null) : IDeviceClient
 {
+    /// <summary>
+    /// The same guard with some more folders unlocked, for renaming an unlocked folder: its new name lies in the protected
+    /// parent. Protected folders themselves stay locked.
+    /// </summary>
+    internal SafeDeviceClient AlsoUnlocking(params string[] folders) =>
+        new(inner, protectedFolders, () => [.. unlockedFolders?.Invoke() ?? [], .. folders]);
+
+    private string? Locking(string path) => ProtectedPaths.Locking(path, protectedFolders(), unlockedFolders?.Invoke());
+
     /// <summary>The phone's shell resolves "." and "..", which the path checks below don't, so such paths are refused.</summary>
     private static void GuardShape(string path)
     {
@@ -20,7 +32,7 @@ public sealed class SafeDeviceClient(IDeviceClient inner, Func<IReadOnlyCollecti
     private void GuardWrite(string path)
     {
         GuardShape(path);
-        if (ProtectedPaths.Covering(path, protectedFolders()) is { } p)
+        if (Locking(path) is { } p)
             throw new ProtectedPathException($"Refusing to modify protected folder '{p}': {path}");
     }
 
@@ -28,10 +40,9 @@ public sealed class SafeDeviceClient(IDeviceClient inner, Func<IReadOnlyCollecti
     private void GuardRemove(string path, string verb)
     {
         GuardShape(path);
-        var folders = protectedFolders();
-        if (ProtectedPaths.Covering(path, folders) is { } p)
+        if (Locking(path) is { } p)
             throw new ProtectedPathException($"Refusing to {verb} '{path}': it is inside the protected folder '{p}'");
-        if (ProtectedPaths.Inside(path, folders) is [var inner1, ..])
+        if (ProtectedPaths.Inside(path, protectedFolders()) is [var inner1, ..])
             throw new ProtectedPathException($"Refusing to {verb} '{path}': it contains the protected folder '{inner1}'");
         if (RemotePath.IsStorageRoot(path)) // "/", "/storage", "/storage/emulated/0", "/storage/emulated/10", an SD card…
             throw new ProtectedPathException($"Refusing to {verb} the top-level path '{path}'");

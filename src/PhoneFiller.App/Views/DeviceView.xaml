@@ -52,6 +52,10 @@
                         <Button Content="{Binding ProtectButtonText}" Command="{Binding ToggleProtectedCommand}" Margin="0,0,6,6"
                                 ToolTip="Phone Filler never changes a protected folder, and skips songs that are already in it. You can protect several."/>
                     </WrapPanel>
+                    <WrapPanel>
+                        <Button Content="{Binding UnlockButtonText}" Command="{Binding ToggleUnlockCommand}" Margin="0,0,6,6"
+                                ToolTip="{Binding UnlockToolTip}" ToolTipService.ShowOnDisabled="True" AutomationProperties.HelpText="{Binding UnlockToolTip}"/>
+                    </WrapPanel>
                     <TextBlock Style="{StaticResource Hint}" Text="Uses the selected sub-folder, or the folder you are in if nothing is selected. Double-click or Enter opens a folder, Backspace goes up."/>
                     <DockPanel Margin="0,8,0,0" KeyboardNavigation.TabNavigation="Local">
                         <Button DockPanel.Dock="Right" Content="New folder here" Command="{Binding CreateFolderCommand}" Margin="6,0,0,0"/>
@@ -73,6 +77,8 @@
                             <MenuItem Header="Rename…" InputGestureText="F2" Command="{Binding RenameEntryCommand}"/>
                             <MenuItem Header="Move to…" Command="{Binding MoveEntriesCommand}"/>
                             <MenuItem Header="Delete…" InputGestureText="Del" Command="{Binding DeleteEntriesCommand}"/>
+                            <Separator/>
+                            <MenuItem Header="{Binding UnlockButtonText}" Command="{Binding ToggleUnlockCommand}"/>
                         </ContextMenu>
                     </ListBox.ContextMenu>
                     <ListBox.ItemContainerStyle>
@@ -120,6 +126,10 @@
                                                 <DataTrigger Binding="{Binding IsTarget}" Value="True">
                                                     <Setter Property="Visibility" Value="Visible"/>
                                                     <Setter Property="Background" Value="{DynamicResource TargetBadge}"/>
+                                                </DataTrigger>
+                                                <DataTrigger Binding="{Binding IsUnlockedRoot}" Value="True">
+                                                    <Setter Property="Visibility" Value="Visible"/>
+                                                    <Setter Property="Background" Value="{DynamicResource UnlockedBadge}"/>
                                                 </DataTrigger>
                                                 <DataTrigger Binding="{Binding IsProtectedRoot}" Value="True">
                                                     <Setter Property="Visibility" Value="Visible"/>
@@ -177,6 +187,24 @@
                                 </DataTemplate>
                             </ItemsControl.ItemTemplate>
                         </ItemsControl>
+                        <StackPanel Margin="0,6,0,0" Visibility="{Binding Main.HasUnlockedFolders, Converter={StaticResource BoolToVis}}">
+                            <TextBlock Text="🔓 Unlocked inside a protected folder (you can change them here; Replace and transfers still can't)"
+                                       Foreground="{DynamicResource Muted}" TextWrapping="Wrap"/>
+                            <ItemsControl ItemsSource="{Binding Main.UnlockedFolders}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <DockPanel Margin="0,1">
+                                            <Button DockPanel.Dock="Right" Content="✕" Padding="6,0" Margin="6,0,0,0" VerticalAlignment="Top"
+                                                    ToolTip="Lock this folder again" AutomationProperties.Name="{Binding StringFormat='Lock {0} again'}"
+                                                    Command="{Binding DataContext.LockAgainCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
+                                                    CommandParameter="{Binding}"/>
+                                            <TextBlock Text="🔓" Foreground="{DynamicResource Muted}" Width="20"/>
+                                            <TextBlock Text="{Binding}" FontFamily="Consolas" TextWrapping="Wrap"/>
+                                        </DockPanel>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </StackPanel>
                         <TextBlock Style="{StaticResource Hint}" FontSize="12" TextWrapping="Wrap" Margin="0,4,0,0"
                                    Text="A protected folder may sit inside the target: Replace runs empty the target but keep it."/>
                     </StackPanel>

@@ -13,9 +13,15 @@ public partial class DeviceView : UserControl
         InitializeComponent();
         DataContextChanged += (_, e) =>
         {
-            if (e.OldValue is DeviceViewModel old) old.PropertyChanged -= OnVmPropertyChanged;
-            if (e.NewValue is DeviceViewModel vm) vm.PropertyChanged += OnVmPropertyChanged;
+            if (e.OldValue is DeviceViewModel old) { old.PropertyChanged -= OnVmPropertyChanged; old.SelectionRebuilt -= SelectRows; }
+            if (e.NewValue is DeviceViewModel vm) { vm.PropertyChanged += OnVmPropertyChanged; vm.SelectionRebuilt += SelectRows; }
         };
+    }
+
+    private void SelectRows(IReadOnlyList<FolderEntry> rows)
+    {
+        foreach (var r in rows)
+            if (!EntryList.SelectedItems.Contains(r)) EntryList.SelectedItems.Add(r);
     }
 
     private DeviceViewModel? Vm => DataContext as DeviceViewModel;

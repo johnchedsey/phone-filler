@@ -5,21 +5,24 @@ using PhoneFiller.Core.Device;
 
 namespace PhoneFiller.App.Views;
 
-/// <summary>Picks a folder inside the target to move things into. Protected folders and the moved items aren't offered.</summary>
+/// <summary>Picks a folder inside the target to move things into. The moved items aren't offered, nor
+/// protected folders, except to open one that holds unlocked folders.</summary>
 public partial class MoveToWindow : Window
 {
     private readonly IDeviceClient _device;
     private readonly string _serial;
     private readonly string _target;
     private readonly IReadOnlyList<string> _protected;
+    private readonly IReadOnlyList<string> _unlocked;
     private readonly IReadOnlyList<string> _moving;
     private string _path;
     private bool _loading;
 
-    public MoveToWindow(IDeviceClient device, string serial, string target, IReadOnlyList<string> protectedFolders, IReadOnlyList<string> moving, string startPath)
+    public MoveToWindow(IDeviceClient device, string serial, string target, IReadOnlyList<string> protectedFolders,
+        IReadOnlyList<string> unlockedFolders, IReadOnlyList<string> moving, string startPath)
     {
         InitializeComponent();
-        (_device, _serial, _target, _protected, _moving) = (device, serial, target, protectedFolders, moving);
+        (_device, _serial, _target, _protected, _unlocked, _moving) = (device, serial, target, protectedFolders, unlockedFolders, moving);
         _path = RemotePath.IsSameOrInside(startPath, target) ? startPath : target;
         What.Text = moving.Count == 1 ? $"Move \"{RemotePath.FileName(moving[0])}\" to:" : $"Move {moving.Count:N0} items to:";
         Loaded += async (_, _) => { await OpenAsync(_path); KeyboardSupport.FocusRow(Folders, null); };
@@ -42,7 +45,8 @@ public partial class MoveToWindow : Window
             var list = await _device.ListDirectoryAsync(_serial, path, cts.Token);
             _path = path;
             PathText.Text = path;
-            Folders.ItemsSource = list.Where(e => e.IsDirectory && !ProtectedPaths.IsProtected(e.FullPath, _protected) &&
+            Folders.ItemsSource = list.Where(e => e.IsDirectory && (ProtectedPaths.Locking(e.FullPath, _protected, _unlocked) == null ||
+                                                                  ProtectedPaths.ContainsUnlocked(e.FullPath, _unlocked)) &&
                                                   !_moving.Any(m => RemotePath.IsSame(m, e.FullPath))).ToList();
         }
         catch (OperationCanceledException) { error = "The phone didn't answer."; }
@@ -54,7 +58,7 @@ public partial class MoveToWindow : Window
 
     private void UpdateState()
     {
-        var why = PhoneFileManager.DestinationBlockedReason(_moving, Chosen, _target, _protected);
+        var why = PhoneFileManager.DestinationBlockedReason(_moving, Chosen, _target, _protected, _unlocked);
         MoveButton.IsEnabled = !_loading && why == null && PathText.Text.Length > 0;
         UpButton.IsEnabled = !_loading && !RemotePath.IsSame(_path, _target);
         Status.Text = why ?? $"Moves to {Chosen}. Double-click or Enter opens a folder, Backspace goes up.";

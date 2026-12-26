@@ -27,6 +27,11 @@ public sealed class DeviceSettings
     /// <summary>Folders Phone Filler never modifies; their songs count as already on the phone. May sit inside the target.</summary>
     public List<string> ProtectedFolders { get; set; } = [];
     public string? TargetFolder { get; set; }
+    /// <summary>
+    /// Folders inside a protected one that the user may change by hand on the Phone page. Replace, transfers and duplicate
+    /// detection don't look at this: to them the folders stay protected.
+    /// </summary>
+    public List<string> UnlockedFolders { get; set; } = [];
 
     /// <summary>Settings from before v0.4 had a single "ProtectedFolder"; it is read into <see cref="ProtectedFolders"/> and not written back.</summary>
     [JsonPropertyName("ProtectedFolder"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]

@@ -19,6 +19,10 @@ Windows desktop app that indexes a large PC music library (50k+ tracks, mixed fo
   - Their files were copied from this PC library, so a duplicate is matched on **filename + file size**.
     A numbered copy the app made for a clashing name ("Song (2).mp3") also matches as "Song.mp3" with its own size.
   - Fallback match: a normalized `artist|title` guessed from the phone path.
+  - **Unlocked folders** (`DeviceSettings.UnlockedFolders`): the user can unlock folders *inside* a protected one to rename,
+    move, delete and add folders there by hand on the Phone page (the unlocked folder itself included). Decided 2026-12-26:
+    an unlock is **only for changes by hand**. Replace still keeps those folders, their songs still count as on the phone, and
+    nothing is sent there. It lasts until the user locks the folder again.
   - Settings from before v0.4 had one `ProtectedFolder`; it is still read (`LegacyProtectedFolder`) but not written.
 - **Target folder** receives the random picks. **Every run asks**: Replace (clear the target, then refill) or Add (top up and
   skip duplicates). The choice resets after each successful run.
@@ -137,11 +141,17 @@ dotnet publish src/PhoneFiller.App -c Release -r win-x64 --self-contained -p:Pub
     - `SafeDeviceClient`: decorator that refuses any write inside a protected folder, any delete or move-away of, inside
       or above one, any delete of a storage root (`RemotePath.IsStorageRoot`, including `/storage/emulated/10` and SD card
       roots), and any path with a `.` or `..` segment (the phone's shell would resolve it; `Normalize` doesn't).
-    - `ProtectedPaths`: `Covering`, `Inside`, `ContainsProtected` for a set of protected folders.
+      Its optional `unlockedFolders` is only for the Phone page (`MainViewModel.ManualDeviceFor`); `DeviceFor`, the transfers'
+      client, leaves it out, so a transfer can't write to an unlocked folder.
+    - `ProtectedPaths`: `Covering`, `Inside`, `ContainsProtected` for a set of protected folders. `Locking` is `Covering` minus
+      the unlocked folders: use it only for changes by hand. Unlocked folders match by exact name (protected ones ignore
+      spaces around names), and a protected folder nested in an unlocked one stays locked.
     - `PhoneFileManager`: rename, move and delete for the Phone page. `BlockedReason` is the single rule (strictly inside the
-      target; not in, equal to or containing a protected folder); a batch with a refused item is refused whole. Holds the
+      target; not in, equal to or containing a protected folder, except in an unlocked one); a batch with a refused item is refused whole. Holds the
       `DeviceLease`, has timeouts, never overwrites, and stops the batch if the phone is gone (`NotTried`). A rename that only
       changes case or accents goes through a temporary name, because Android sees both names as the same file.
+      Renaming an unlocked folder allows its new name for that one call (`SafeDeviceClient.AlsoUnlocking`). `RunManageAsync`
+      then updates the unlocked list: it follows a rename, and forgets a folder that was deleted or moved.
     - `DeviceIndex`: dedup keys for one or more phone folders. `LoadAsync` indexes the target and the protected folders,
       leaving nested protected files out of the target index (so Replace doesn't count them as freed space).
     - `RemotePath`: normalizes `/sdcard` and other aliases, does case-insensitive containment checks, sanitizes names.
@@ -259,7 +269,8 @@ dotnet publish src/PhoneFiller.App -c Release -r win-x64 --self-contained -p:Pub
   selection, transfer/resume, path rules, settings, and the scanner.
 
 ## Safety rules (must hold)
-- Never write to, delete from or rename anything inside a protected folder. All phone access goes through
+- Never write to, delete from or rename anything inside a protected folder. The one exception is what the user does by hand on
+  the Phone page in a folder they unlocked; Replace and transfers never get it. All phone access goes through
   `SafeDeviceClient`; don't bypass it with raw `ShellAsync` mutations.
 - Refuse a target that is, or is inside, a protected folder (`AppSettings.ValidateFolders`), and refuse storage roots as
   targets. Protected folders inside the target are allowed.

@@ -28,6 +28,7 @@
     <SolidColorBrush x:Key="GridLine" Color="#2B2F36"/>
     <SolidColorBrush x:Key="TargetBadge" Color="#3156C4"/>
     <SolidColorBrush x:Key="ProtectedBadge" Color="#B45309"/>
+    <SolidColorBrush x:Key="UnlockedBadge" Color="#15803D"/>
     <SolidColorBrush x:Key="ControlBg" Color="#343941"/>
     <SolidColorBrush x:Key="ControlBorder" Color="#7F8998"/>
     <SolidColorBrush x:Key="HoverOverlay" Color="#14FFFFFF"/>

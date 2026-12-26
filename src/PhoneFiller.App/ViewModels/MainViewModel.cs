@@ -55,6 +55,10 @@ public partial class MainViewModel : ObservableObject
     [ObservableProperty, NotifyPropertyChangedFor(nameof(HasProtectedFolders))]
     private IReadOnlyList<string> _protectedFolders = [];
     public bool HasProtectedFolders => ProtectedFolders.Count > 0;
+    /// <summary>Folders inside the protected ones that the Phone page may change. Replace and transfers ignore this list.</summary>
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(HasUnlockedFolders))]
+    private IReadOnlyList<string> _unlockedFolders = [];
+    public bool HasUnlockedFolders => UnlockedFolders.Count > 0;
     [ObservableProperty] private int _selectedTab;
 
     [ObservableProperty] private TransferJob? _resumeJob;
@@ -208,6 +212,16 @@ public partial class MainViewModel : ObservableObject
     /// </summary>
     public IDeviceClient DeviceFor(string hardwareId) => new SafeDeviceClient(_adb, () => ProtectedFor(hardwareId));
 
+    public IReadOnlyList<string> UnlockedFor(string hardwareId) =>
+        Settings.Devices.TryGetValue(hardwareId, out var ds) ? ds.UnlockedFolders : [];
+
+    /// <summary>
+    /// The client for what the user changes by hand on the Phone page: it also allows the folders unlocked there. Never
+    /// give it to a <see cref="TransferEngine"/>, which must leave those folders alone.
+    /// </summary>
+    public SafeDeviceClient ManualDeviceFor(string hardwareId) =>
+        new(_adb, () => ProtectedFor(hardwareId), () => UnlockedFor(hardwareId));
+
     // ------------------------------------------------------------------ adb + phone
 
     public async Task StartAdbAsync()
@@ -320,6 +334,7 @@ public partial class MainViewModel : ObservableObject
         // Forget the previous phone's folders straight away: nothing may use them while no phone (or another) is selected.
         TargetFolder = null;
         ProtectedFolders = [];
+        UnlockedFolders = [];
         if (d is { IsReady: true })
         {
             try
@@ -329,6 +344,7 @@ public partial class MainViewModel : ObservableObject
                 var ds = Settings.ForDevice(hardwareId);
                 HardwareId = hardwareId;
                 ProtectedFolders = ds.ProtectedFolders.ToList();
+                UnlockedFolders = ds.UnlockedFolders.ToList();
                 TargetFolder = ds.TargetFolder;
                 DeviceReady = true;
                 AutoReconnectPaused = false;
@@ -384,10 +400,21 @@ public partial class MainViewModel : ObservableObject
         var ds = Settings.ForDevice(HardwareId);
         ds.TargetFolder = target;
         ds.ProtectedFolders = protectedFolders.ToList();
+        ds.UnlockedFolders = ProtectedPaths.StillUnlocked(ds.UnlockedFolders, protectedFolders).ToList();
         TargetFolder = target;
         ProtectedFolders = protectedFolders.ToList();
+        UnlockedFolders = ds.UnlockedFolders.ToList();
         SaveSettings();
         _ = RefreshFreeSpaceAsync(); // the new target may be on another volume
+    }
+
+    /// <summary>Saves which folders inside a phone's protected ones may be changed by hand. The transfer queue isn't affected.</summary>
+    public void SetUnlocked(string hardwareId, IReadOnlyList<string> unlocked)
+    {
+        if (UnlockedFor(hardwareId).SequenceEqual(unlocked, StringComparer.Ordinal)) return;
+        Settings.ForDevice(hardwareId).UnlockedFolders = unlocked.ToList();
+        if (HardwareId == hardwareId) UnlockedFolders = unlocked.ToList();
+        SaveSettings();
     }
 
     // ------------------------------------------------------------------ resume

@@ -21,7 +21,7 @@ public class ThemeContrastTests
         ("WarnStrong", ["InputBg", "RowSelected", "RowInactive", "RowHover"]),
         ("StepTitleText", ["Surface"]),
         ("NoteText", ["NoteBg"]),
-        ("White", ["AccentFill", "TargetBadge", "ProtectedBadge", "GridSelection", "GridSelectionInactive"]),
+        ("White", ["AccentFill", "TargetBadge", "ProtectedBadge", "UnlockedBadge", "GridSelection", "GridSelectionInactive"]),
     ];
 
     private static readonly (string Part, string[] On)[] GraphicPairs =

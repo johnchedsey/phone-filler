@@ -14,7 +14,9 @@ namespace PhoneFiller.App.ViewModels;
 public sealed record StorageRoot(string Name, string Path);
 
 /// <summary>A row in the phone folder browser, with what it is to Phone Filler (for the 🔒 and TARGET marks).</summary>
-public sealed class FolderEntry(RemoteEntry entry, string? protectedBy, bool isProtectedRoot, bool isTarget)
+/// <param name="protectedBy">The protected folder that locks the entry; null if none does (also when it is unlocked).</param>
+/// <param name="unlockedBy">The unlocked folder that the entry is, or is inside.</param>
+public sealed class FolderEntry(RemoteEntry entry, string? protectedBy, bool isProtectedRoot, bool isTarget, string? unlockedBy = null)
 {
     public RemoteEntry Entry => entry;
     public string Name => entry.Name;
@@ -25,10 +27,14 @@ public sealed class FolderEntry(RemoteEntry entry, string? protectedBy, bool isP
     public bool IsProtected => protectedBy != null;
     public bool IsProtectedRoot => isProtectedRoot;
     public bool IsTarget => isTarget;
-    public string Icon => IsProtected ? "🔒" : IsDirectory ? "📁" : "♪";
-    public string Badge => isProtectedRoot ? "PROTECTED" : isTarget ? "TARGET" : "";
+    /// <summary>In a protected folder, but unlocked for changes by hand.</summary>
+    public bool IsUnlocked => unlockedBy != null;
+    public bool IsUnlockedRoot => unlockedBy != null && RemotePath.IsSame(unlockedBy, FullPath);
+    public string Icon => IsProtected ? "🔒" : IsUnlocked ? "🔓" : IsDirectory ? "📁" : "♪";
+    public string Badge => isProtectedRoot ? "PROTECTED" : IsUnlockedRoot ? "UNLOCKED" : isTarget ? "TARGET" : "";
     public string ToolTip => isProtectedRoot ? "Protected folder: Phone Filler never changes anything in it"
         : IsProtected ? $"Inside the protected folder {protectedBy}"
+        : IsUnlocked ? "Unlocked: you can change it here. Replace and transfers still leave it alone."
         : isTarget ? "Target folder: random picks are copied here" : FullPath;
 }
 
@@ -56,6 +62,7 @@ public partial class DeviceViewModel : ObservableObject
     public ObservableCollection<MdnsService> Discovered { get; } = [];
 
     [ObservableProperty, NotifyPropertyChangedFor(nameof(ProtectButtonText))] private string _currentPath = RemotePath.InternalStorage;
+    partial void OnCurrentPathChanged(string value) => ManageStateChanged();
     [ObservableProperty, NotifyPropertyChangedFor(nameof(ProtectButtonText))] private FolderEntry? _selectedEntry;
     [ObservableProperty] private string _newFolderName = "";
     [ObservableProperty] private string _browseStatus = "";
@@ -153,15 +160,24 @@ public partial class DeviceViewModel : ObservableObject
     {
         if (_listing == null) return;
         var keep = SelectedEntry?.FullPath;
+        var selected = _selection.Select(e => e.FullPath).ToList();
         var prot = main.ProtectedFolders;
+        var open = main.UnlockedFolders;
         Entries.Clear();
         foreach (var e in _listing)
-            Entries.Add(new FolderEntry(e, ProtectedPaths.Covering(e.FullPath, prot),
-                prot.Any(p => SamePath(p, e.FullPath)), SamePath(main.TargetFolder, e.FullPath)));
+        {
+            var locking = ProtectedPaths.Locking(e.FullPath, prot, open);
+            var unlockedBy = locking == null && ProtectedPaths.IsProtected(e.FullPath, prot) ? ProtectedPaths.UnlockedBy(e.FullPath, open) : null;
+            Entries.Add(new FolderEntry(e, locking, prot.Any(p => SamePath(p, e.FullPath)), SamePath(main.TargetFolder, e.FullPath), unlockedBy));
+        }
         if (keep != null) SelectedEntry = Entries.FirstOrDefault(e => SamePath(e.FullPath, keep));
+        if (selected.Count > 1) SelectionRebuilt?.Invoke(Entries.Where(e => selected.Any(s => SamePath(s, e.FullPath))).ToList());
         var files = _listing.Count(e => !e.IsDirectory);
         BrowseStatus = $"{_listing.Count - files} folders, {files} files" + Marker(CurrentPath);
     }
+
+    /// <summary>The rows to highlight again after the list was rebuilt (binding only restores one).</summary>
+    public event Action<IReadOnlyList<FolderEntry>>? SelectionRebuilt;
 
     private string Marker(string path)
     {
@@ -172,7 +188,10 @@ public partial class DeviceViewModel : ObservableObject
             return "   ·   this is the TARGET folder" +
                    (kept.Count > 0 ? $" (Replace keeps its 🔒 {string.Join(", ", kept.Select(RemotePath.FileName))})" : "");
         }
-        if (prot.Any(p => SamePath(p, path))) return "   ·   🔒 this is a PROTECTED folder: never changed";
+        if (prot.Any(p => SamePath(p, path))) return "   ·   🔒 this is a PROTECTED folder: never changed" +
+            (ProtectedPaths.ContainsUnlocked(path, main.UnlockedFolders) ? ", except by you in its 🔓 folders" : "");
+        if (ProtectedPaths.IsProtected(path, prot) && ProtectedPaths.Locking(path, prot, main.UnlockedFolders) == null)
+            return "   ·   🔓 unlocked: you can change what is in it; Replace and transfers leave it alone";
         if (ProtectedPaths.Covering(path, prot) is { } by) return $"   ·   🔒 inside the protected folder {by}";
         return "";
     }
@@ -191,10 +210,10 @@ public partial class DeviceViewModel : ObservableObject
     private async Task CreateFolderAsync()
     {
         var name = RemotePath.SanitizeSegment(NewFolderName, "");
-        if (Serial is not { } s || name.Length == 0) return;
+        if (Serial is not { } s || main.HardwareId is not { } hw || name.Length == 0) return;
         try
         {
-            await main.Device.MakeDirectoryAsync(s, RemotePath.Combine(CurrentPath, name));
+            await main.ManualDeviceFor(hw).MakeDirectoryAsync(s, RemotePath.Combine(CurrentPath, name));
             NewFolderName = "";
             await NavigateAsync(RemotePath.Combine(CurrentPath, name));
         }
@@ -242,7 +261,9 @@ public partial class DeviceViewModel : ObservableObject
         }
         if (ProtectedPaths.Covering(folder, current) is { } by)
         {
-            MessageBox.Show(SamePath(by, folder) ? "This folder is already protected." : $"This folder is already protected, because it is inside {by}.",
+            MessageBox.Show(SamePath(by, folder) ? "This folder is already protected." : ProtectedPaths.Locking(folder, current, main.UnlockedFolders) == null
+                    ? "Replace and transfers already leave this folder alone, because it is inside a protected one. To stop changes by hand too, lock it again."
+                    : $"This folder is already protected, because it is inside {by}.",
                 "Protected folder");
             return;
         }
@@ -273,6 +294,60 @@ public partial class DeviceViewModel : ObservableObject
             return;
         main.SetFolders(main.TargetFolder, main.ProtectedFolders.Where(p => !SamePath(p, folder)).ToList());
         BrowseStatus = "No longer protected: " + folder;
+    }
+
+    // ------------------------------------------------------------------ unlock folders inside a protected one
+
+    /// <summary>The highlighted rows, or the folder being viewed if there are none.</summary>
+    private IReadOnlyList<string> UnlockChoice => _selection.Count > 0 ? _selection.Select(e => e.FullPath).ToList() : [CurrentPath];
+
+    private bool IsUnlockedRoot(string path) => main.UnlockedFolders.Any(u => RemotePath.IsSame(u, path));
+
+    /// <summary>Every chosen folder is one the user unlocked, so the button locks them again.</summary>
+    private bool WillLock => UnlockChoice.All(IsUnlockedRoot);
+
+    public string UnlockButtonText => WillLock ? "🔒  Lock again" : "🔓  Unlock for changes";
+
+    private string? UnlockBlockedReason =>
+        Serial == null || main.HardwareId == null ? "Connect a phone first."
+        : IsManaging ? "Working…"
+        : WillLock ? null
+        : _selection.Any(e => !e.IsDirectory) ? "Only folders can be unlocked. Select the folder this file is in."
+        : UnlockChoice.Where(p => !IsUnlockedRoot(p))
+            .Select(p => PhoneFileManager.UnlockBlockedReason(p, main.TargetFolder, main.ProtectedFolders, main.UnlockedFolders)).FirstOrDefault(r => r != null);
+
+    public bool CanToggleUnlock => UnlockBlockedReason == null;
+
+    public string UnlockToolTip => UnlockBlockedReason ?? (WillLock
+        ? "Stop allowing changes to this folder"
+        : "Lets you rename, move and delete this folder and what is in it, here on the Phone page. The rest of the protected folder stays " +
+          "locked, and Replace and transfers still leave this folder alone. It stays unlocked until you lock it again.");
+
+    [RelayCommand(CanExecute = nameof(CanToggleUnlock))]
+    private void ToggleUnlock()
+    {
+        if (!CanToggleUnlock || main.HardwareId is not { } hw) return;
+        var folders = UnlockChoice;
+        var names = string.Join(", ", folders.Take(5).Select(RemotePath.FileName)) + (folders.Count > 5 ? $" and {folders.Count - 5:N0} more" : "");
+        if (WillLock)
+        {
+            main.SetUnlocked(hw, main.UnlockedFolders.Where(u => !folders.Any(f => RemotePath.IsSame(u, f))).ToList());
+            BrowseStatus = $"🔒 Locked again: {names}";
+        }
+        else
+        {
+            main.SetUnlocked(hw, ProtectedPaths.Unlock(main.UnlockedFolders, folders));
+            BrowseStatus = $"🔓 Unlocked: {names}. You can make changes there; Replace and transfers still leave {(folders.Count == 1 ? "it" : "them")} alone.";
+        }
+    }
+
+    /// <summary>The ✕ in the "Current folders" list.</summary>
+    [RelayCommand]
+    private void LockAgain(string? folder)
+    {
+        if (folder == null || IsManaging || main.HardwareId is not { } hw) return;
+        main.SetUnlocked(hw, main.UnlockedFolders.Where(u => !RemotePath.IsSame(u, folder)).ToList());
+        BrowseStatus = "🔒 Locked again: " + folder;
     }
 
     // ------------------------------------------------------------------ WiFi (Android 11+ Wireless debugging)
@@ -306,7 +381,7 @@ public partial class DeviceViewModel : ObservableObject
 
     private void OnMainPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
-        if (e.PropertyName is nameof(MainViewModel.ProtectedFolders) or nameof(MainViewModel.TargetFolder))
+        if (e.PropertyName is nameof(MainViewModel.ProtectedFolders) or nameof(MainViewModel.UnlockedFolders) or nameof(MainViewModel.TargetFolder))
         {
             ShowListing(); // keep the 🔒 / TARGET marks current
             OnPropertyChanged(nameof(ProtectButtonText));

@@ -28,8 +28,8 @@ public sealed class DeviceSettings
     public List<string> ProtectedFolders { get; set; } = [];
     public string? TargetFolder { get; set; }
     /// <summary>
-    /// Folders inside a protected one that the user may change by hand on the Phone page. Replace, transfers and duplicate
-    /// detection don't look at this: to them the folders stay protected.
+    /// Folders, and since v0.13.1 also single files, inside a protected folder that the user may change by hand on the Phone
+    /// page. Replace, transfers and duplicate detection don't look at this: to them everything stays protected.
     /// </summary>
     public List<string> UnlockedFolders { get; set; } = [];
 

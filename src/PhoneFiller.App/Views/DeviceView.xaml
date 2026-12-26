@@ -195,7 +195,7 @@
                                     <DataTemplate>
                                         <DockPanel Margin="0,1">
                                             <Button DockPanel.Dock="Right" Content="✕" Padding="6,0" Margin="6,0,0,0" VerticalAlignment="Top"
-                                                    ToolTip="Lock this folder again" AutomationProperties.Name="{Binding StringFormat='Lock {0} again'}"
+                                                    ToolTip="Lock this again" AutomationProperties.Name="{Binding StringFormat='Lock {0} again'}"
                                                     Command="{Binding DataContext.LockAgainCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
                                                     CommandParameter="{Binding}"/>
                                             <TextBlock Text="🔓" Foreground="{DynamicResource Muted}" Width="20"/>

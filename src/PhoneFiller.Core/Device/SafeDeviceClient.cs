@@ -6,17 +6,17 @@ public sealed class ProtectedPathException(string message) : DeviceException(mes
 /// Decorator that enforces the safety rule centrally: no write, move or delete may touch the
 /// protected folders (or any folder that contains one). All app code talks to the phone through this.
 /// </summary>
-/// <param name="unlockedFolders">Folders inside a protected one that may be changed all the same. Only for what the user does
+/// <param name="unlockedFolders">Files and folders inside a protected folder that may be changed all the same. Only for what the user does
 /// by hand on the Phone page (<see cref="PhoneFileManager"/>, "New folder here"): transfers must leave this out.</param>
 public sealed class SafeDeviceClient(
     IDeviceClient inner, Func<IReadOnlyCollection<string>> protectedFolders, Func<IReadOnlyCollection<string>>? unlockedFolders = null) : IDeviceClient
 {
     /// <summary>
-    /// The same guard with some more folders unlocked, for renaming an unlocked folder: its new name lies in the protected
+    /// The same guard with some more paths unlocked, for renaming something unlocked: its new name lies in the protected
     /// parent. Protected folders themselves stay locked.
     /// </summary>
-    internal SafeDeviceClient AlsoUnlocking(params string[] folders) =>
-        new(inner, protectedFolders, () => [.. unlockedFolders?.Invoke() ?? [], .. folders]);
+    internal SafeDeviceClient AlsoUnlocking(params string[] paths) =>
+        new(inner, protectedFolders, () => [.. unlockedFolders?.Invoke() ?? [], .. paths]);
 
     private string? Locking(string path) => ProtectedPaths.Locking(path, protectedFolders(), unlockedFolders?.Invoke());
 

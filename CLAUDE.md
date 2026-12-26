@@ -19,10 +19,11 @@ Windows desktop app that indexes a large PC music library (50k+ tracks, mixed fo
   - Their files were copied from this PC library, so a duplicate is matched on **filename + file size**.
     A numbered copy the app made for a clashing name ("Song (2).mp3") also matches as "Song.mp3" with its own size.
   - Fallback match: a normalized `artist|title` guessed from the phone path.
-  - **Unlocked folders** (`DeviceSettings.UnlockedFolders`): the user can unlock folders *inside* a protected one to rename,
-    move, delete and add folders there by hand on the Phone page (the unlocked folder itself included). Decided 2026-12-26:
-    an unlock is **only for changes by hand**. Replace still keeps those folders, their songs still count as on the phone, and
-    nothing is sent there. It lasts until the user locks the folder again.
+  - **Unlocked files and folders** (`DeviceSettings.UnlockedFolders`): the user can unlock these *inside* a protected folder to rename,
+    move, delete and add folders there by hand on the Phone page (the unlocked folder itself included; single files since v0.13.1). Decided 2026-12-26:
+    an unlock is **only for changes by hand**. Replace still keeps them, their songs still count as on the phone, and
+    nothing is sent there. It lasts until the user locks it again. The list holds plain
+    paths and doesn't say which are files.
   - Settings from before v0.4 had one `ProtectedFolder`; it is still read (`LegacyProtectedFolder`) but not written.
 - **Target folder** receives the random picks. **Every run asks**: Replace (clear the target, then refill) or Add (top up and
   skip duplicates). The choice resets after each successful run.
@@ -270,7 +271,7 @@ dotnet publish src/PhoneFiller.App -c Release -r win-x64 --self-contained -p:Pub
 
 ## Safety rules (must hold)
 - Never write to, delete from or rename anything inside a protected folder. The one exception is what the user does by hand on
-  the Phone page in a folder they unlocked; Replace and transfers never get it. All phone access goes through
+  the Phone page with a file or folder they unlocked; Replace and transfers never get it. All phone access goes through
   `SafeDeviceClient`; don't bypass it with raw `ShellAsync` mutations.
 - Refuse a target that is, or is inside, a protected folder (`AppSettings.ValidateFolders`), and refuse storage roots as
   targets. Protected folders inside the target are allowed.

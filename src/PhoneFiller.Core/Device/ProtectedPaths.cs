@@ -26,14 +26,14 @@ public static class ProtectedPaths
     public static IReadOnlyList<string> Inside(string folder, IEnumerable<string>? folders) =>
         Valid(folders).Where(p => RemotePath.IsSameOrInside(Loose(p), Loose(folder))).ToList();
 
-    // ------------------------------------------------------------------ unlocked folders
-    // Folders inside a protected one that the user may change by hand on the Phone page. Only PhoneFileManager and its
+    // ------------------------------------------------------------------ unlocked files and folders
+    // Files and folders inside a protected folder that the user may change by hand on the Phone page. Only PhoneFileManager and its
     // guard ask about them; to Replace, transfers and duplicate detection they are as protected as the rest.
 
     /// <summary>
     /// The protected folder that keeps <paramref name="path"/> from being changed by hand; null if none does, or if the
-    /// path is in a folder unlocked inside it. A protected folder nested in an unlocked one still locks its own contents.
-    /// Unlocked folders match by their exact name, unlike protected ones: unlocking "Live" must not open "Live ".
+    /// path was unlocked, by itself or with a folder around it. A protected folder nested in an unlocked one still locks its own contents.
+    /// Unlocked paths match by their exact name, unlike protected ones: unlocking "Live" must not open "Live ".
     /// </summary>
     public static string? Locking(string path, IEnumerable<string>? folders, IEnumerable<string>? unlocked)
     {
@@ -42,18 +42,18 @@ public static class ProtectedPaths
             RemotePath.IsSameOrInside(Loose(path), Loose(p)) && !open.Any(u => IsStrictlyInside(u, p)));
     }
 
-    /// <summary>The unlocked folder that <paramref name="path"/> is, or is inside; null if none.</summary>
+    /// <summary>The unlocked file or folder that <paramref name="path"/> is, or is inside; null if none.</summary>
     public static string? UnlockedBy(string path, IEnumerable<string>? unlocked) =>
         Valid(unlocked).FirstOrDefault(u => RemotePath.IsSameOrInside(path, u));
 
-    /// <summary>True if an unlocked folder lies strictly inside <paramref name="folder"/>.</summary>
+    /// <summary>True if an unlocked file or folder lies strictly inside <paramref name="folder"/>.</summary>
     public static bool ContainsUnlocked(string folder, IEnumerable<string>? unlocked) =>
         Valid(unlocked).Any(u => RemotePath.IsSameOrInside(u, folder) && !RemotePath.IsSame(u, folder));
 
     private static bool IsStrictlyInside(string path, string folder) =>
         RemotePath.IsSameOrInside(Loose(path), Loose(folder)) && !RemotePath.IsSame(Loose(path), Loose(folder));
 
-    /// <summary>The list with <paramref name="added"/> unlocked too. Folders inside another unlocked one aren't listed separately.</summary>
+    /// <summary>The list with <paramref name="added"/> unlocked too. What is inside an unlocked folder isn't listed separately.</summary>
     public static IReadOnlyList<string> Unlock(IEnumerable<string>? unlocked, IEnumerable<string> added)
     {
         var list = Valid(unlocked).ToList();
@@ -66,18 +66,18 @@ public static class ProtectedPaths
         return list;
     }
 
-    /// <summary>The unlocked folders that still lie inside a protected one (after a change to the protected folders).</summary>
+    /// <summary>The unlocked files and folders that still lie inside a protected one (after a change to the protected folders).</summary>
     public static IReadOnlyList<string> StillUnlocked(IEnumerable<string>? unlocked, IReadOnlyCollection<string> folders) =>
         Valid(unlocked).Where(u => Valid(folders).Any(p => IsStrictlyInside(u, p))).ToList();
 
     /// <summary>
-    /// The unlocked folders after some were deleted or moved away: those are forgotten, so a later folder with the same
-    /// name starts out locked.
+    /// The unlocked files and folders after some were deleted or moved away: those are forgotten, so a later one with the
+    /// same name starts out locked.
     /// </summary>
     public static IReadOnlyList<string> UnlockedAfterRemoval(IEnumerable<string>? unlocked, IReadOnlyCollection<string> gone) =>
         Valid(unlocked).Where(u => !gone.Any(g => RemotePath.IsSameOrInside(u, g))).ToList();
 
-    /// <summary>The unlocked folders after a rename: an unlocked folder stays unlocked under its new name.</summary>
+    /// <summary>The unlocked files and folders after a rename: what was unlocked stays so under its new name.</summary>
     public static IReadOnlyList<string> UnlockedAfterRename(IEnumerable<string>? unlocked, string from, string to) =>
         Valid(unlocked).Where(u => RemotePath.IsSame(u, from) || !RemotePath.IsSameOrInside(u, from))
                        .Select(u => RemotePath.IsSame(u, from) ? RemotePath.Normalize(to) : u).ToList();

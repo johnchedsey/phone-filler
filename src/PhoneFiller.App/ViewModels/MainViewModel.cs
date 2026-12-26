@@ -55,7 +55,7 @@ public partial class MainViewModel : ObservableObject
     [ObservableProperty, NotifyPropertyChangedFor(nameof(HasProtectedFolders))]
     private IReadOnlyList<string> _protectedFolders = [];
     public bool HasProtectedFolders => ProtectedFolders.Count > 0;
-    /// <summary>Folders inside the protected ones that the Phone page may change. Replace and transfers ignore this list.</summary>
+    /// <summary>Files and folders inside the protected folders that the Phone page may change. Replace and transfers ignore this list.</summary>
     [ObservableProperty, NotifyPropertyChangedFor(nameof(HasUnlockedFolders))]
     private IReadOnlyList<string> _unlockedFolders = [];
     public bool HasUnlockedFolders => UnlockedFolders.Count > 0;
@@ -216,8 +216,8 @@ public partial class MainViewModel : ObservableObject
         Settings.Devices.TryGetValue(hardwareId, out var ds) ? ds.UnlockedFolders : [];
 
     /// <summary>
-    /// The client for what the user changes by hand on the Phone page: it also allows the folders unlocked there. Never
-    /// give it to a <see cref="TransferEngine"/>, which must leave those folders alone.
+    /// The client for what the user changes by hand on the Phone page: it also allows what was unlocked there. Never
+    /// give it to a <see cref="TransferEngine"/>, which must leave that alone.
     /// </summary>
     public SafeDeviceClient ManualDeviceFor(string hardwareId) =>
         new(_adb, () => ProtectedFor(hardwareId), () => UnlockedFor(hardwareId));
@@ -408,7 +408,7 @@ public partial class MainViewModel : ObservableObject
         _ = RefreshFreeSpaceAsync(); // the new target may be on another volume
     }
 
-    /// <summary>Saves which folders inside a phone's protected ones may be changed by hand. The transfer queue isn't affected.</summary>
+    /// <summary>Saves which files and folders inside a phone's protected ones may be changed by hand. The transfer queue isn't affected.</summary>
     public void SetUnlocked(string hardwareId, IReadOnlyList<string> unlocked)
     {
         if (UnlockedFor(hardwareId).SequenceEqual(unlocked, StringComparer.Ordinal)) return;

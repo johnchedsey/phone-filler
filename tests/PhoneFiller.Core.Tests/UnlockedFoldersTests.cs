@@ -4,7 +4,7 @@ using PhoneFiller.Core.Settings;
 
 namespace PhoneFiller.Core.Tests;
 
-/// <summary>Folders unlocked inside a protected one: changed by hand on the Phone page, still protected from everything else.</summary>
+/// <summary>Files and folders unlocked inside a protected folder: changed by hand on the Phone page, still protected from everything else.</summary>
 public sealed class UnlockedFoldersTests : IDisposable
 {
     private const string Music = "/storage/emulated/0/Music";
@@ -155,6 +155,42 @@ public sealed class UnlockedFoldersTests : IDisposable
     [InlineData(Abba + "/..", false)]
     public void Only_locked_folders_inside_a_protected_one_can_be_unlocked(string folder, bool can) =>
         Assert.Equal(can, PhoneFileManager.UnlockBlockedReason(folder, Music, Protected, _unlocked) == null);
+
+    [Fact]
+    public async Task A_single_file_can_be_unlocked_and_locked_again()
+    {
+        const string song = Abba + "/Arrival/1.mp3", sibling = Abba + "/Arrival/2.mp3";
+        _phone.Files[sibling] = 51;
+        Assert.Null(PhoneFileManager.UnlockBlockedReason(song, Music, Protected, _unlocked));
+        _unlocked = ProtectedPaths.Unlock(_unlocked, [song]);
+
+        await Assert.ThrowsAsync<ProtectedPathException>(() => Manager().DeleteAsync([sibling]));
+        await Assert.ThrowsAsync<ProtectedPathException>(() => Manager().DeleteAsync([Abba + "/Arrival"]));
+        await Assert.ThrowsAsync<ProtectedPathException>(() => Manager().MoveAsync([Music + "/Random/x.mp3"], Abba + "/Arrival"));
+        await Assert.ThrowsAsync<ProtectedPathException>(() => new SafeDeviceClient(_phone, () => Protected).DeleteAsync("s", song)); // transfers
+
+        Assert.False((await Manager().RenameAsync(song, "2.mp3")).Ok); // never over the song next to it
+        Assert.Equal(51, _phone.Files[sibling]);
+        const string renamed = Abba + "/Arrival/One.mp3";
+        Assert.True((await Manager().RenameAsync(song, "One.mp3")).Ok);
+        _unlocked = ProtectedPaths.UnlockedAfterRename(_unlocked, song, renamed);
+        Assert.True((await Manager().RenameAsync(renamed, "ONE.mp3")).Ok); // only the case: goes through a temporary name
+
+        var locked = _unlocked.Where(u => !RemotePath.IsSame(u, renamed)).ToList();
+        (var open, _unlocked) = (_unlocked, locked);
+        await Assert.ThrowsAsync<ProtectedPathException>(() => Manager().DeleteAsync([renamed]));
+        _unlocked = open;
+        Assert.True((await Manager().DeleteAsync([renamed])).Ok);
+        Assert.True(Has(sibling));
+        Assert.Equal([Beck, Gold], ProtectedPaths.UnlockedAfterRemoval(_unlocked, [renamed]));
+    }
+
+    [Fact]
+    public void Unlocking_a_folder_takes_in_the_files_unlocked_in_it()
+    {
+        Assert.Equal([Beck], ProtectedPaths.Unlock([Beck + "/Odelay/1.mp3"], [Beck]));
+        Assert.Contains("already unlocked", PhoneFileManager.UnlockBlockedReason(Beck + "/Odelay/1.mp3", Music, Protected, _unlocked));
+    }
 
     [Fact]
     public void Says_what_a_move_would_leave_unprotected()

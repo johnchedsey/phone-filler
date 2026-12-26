@@ -15,7 +15,7 @@ public sealed record StorageRoot(string Name, string Path);
 
 /// <summary>A row in the phone folder browser, with what it is to Phone Filler (for the 🔒 and TARGET marks).</summary>
 /// <param name="protectedBy">The protected folder that locks the entry; null if none does (also when it is unlocked).</param>
-/// <param name="unlockedBy">The unlocked folder that the entry is, or is inside.</param>
+/// <param name="unlockedBy">The unlocked file or folder that the entry is, or the unlocked folder it is inside.</param>
 public sealed class FolderEntry(RemoteEntry entry, string? protectedBy, bool isProtectedRoot, bool isTarget, string? unlockedBy = null)
 {
     public RemoteEntry Entry => entry;
@@ -189,7 +189,7 @@ public partial class DeviceViewModel : ObservableObject
                    (kept.Count > 0 ? $" (Replace keeps its 🔒 {string.Join(", ", kept.Select(RemotePath.FileName))})" : "");
         }
         if (prot.Any(p => SamePath(p, path))) return "   ·   🔒 this is a PROTECTED folder: never changed" +
-            (ProtectedPaths.ContainsUnlocked(path, main.UnlockedFolders) ? ", except by you in its 🔓 folders" : "");
+            (ProtectedPaths.ContainsUnlocked(path, main.UnlockedFolders) ? ", except what you unlocked 🔓 in it" : "");
         if (ProtectedPaths.IsProtected(path, prot) && ProtectedPaths.Locking(path, prot, main.UnlockedFolders) == null)
             return "   ·   🔓 unlocked: you can change what is in it; Replace and transfers leave it alone";
         if (ProtectedPaths.Covering(path, prot) is { } by) return $"   ·   🔒 inside the protected folder {by}";
@@ -296,14 +296,14 @@ public partial class DeviceViewModel : ObservableObject
         BrowseStatus = "No longer protected: " + folder;
     }
 
-    // ------------------------------------------------------------------ unlock folders inside a protected one
+    // ------------------------------------------------------------------ unlock files and folders inside a protected one
 
     /// <summary>The highlighted rows, or the folder being viewed if there are none.</summary>
     private IReadOnlyList<string> UnlockChoice => _selection.Count > 0 ? _selection.Select(e => e.FullPath).ToList() : [CurrentPath];
 
     private bool IsUnlockedRoot(string path) => main.UnlockedFolders.Any(u => RemotePath.IsSame(u, path));
 
-    /// <summary>Every chosen folder is one the user unlocked, so the button locks them again.</summary>
+    /// <summary>Everything chosen was unlocked by itself (not through a folder around it), so the button locks them again.</summary>
     private bool WillLock => UnlockChoice.All(IsUnlockedRoot);
 
     public string UnlockButtonText => WillLock ? "🔒  Lock again" : "🔓  Unlock for changes";
@@ -312,32 +312,31 @@ public partial class DeviceViewModel : ObservableObject
         Serial == null || main.HardwareId == null ? "Connect a phone first."
         : IsManaging ? "Working…"
         : WillLock ? null
-        : _selection.Any(e => !e.IsDirectory) ? "Only folders can be unlocked. Select the folder this file is in."
         : UnlockChoice.Where(p => !IsUnlockedRoot(p))
             .Select(p => PhoneFileManager.UnlockBlockedReason(p, main.TargetFolder, main.ProtectedFolders, main.UnlockedFolders)).FirstOrDefault(r => r != null);
 
     public bool CanToggleUnlock => UnlockBlockedReason == null;
 
     public string UnlockToolTip => UnlockBlockedReason ?? (WillLock
-        ? "Stop allowing changes to this folder"
-        : "Lets you rename, move and delete this folder and what is in it, here on the Phone page. The rest of the protected folder stays " +
-          "locked, and Replace and transfers still leave this folder alone. It stays unlocked until you lock it again.");
+        ? "Stop allowing changes to what you selected"
+        : "Lets you rename, move and delete the selected files, or folders and what is in them, here on the Phone page. The rest of the " +
+          "protected folder stays locked, and Replace and transfers still leave them alone. They stay unlocked until you lock them again.");
 
     [RelayCommand(CanExecute = nameof(CanToggleUnlock))]
     private void ToggleUnlock()
     {
         if (!CanToggleUnlock || main.HardwareId is not { } hw) return;
-        var folders = UnlockChoice;
-        var names = string.Join(", ", folders.Take(5).Select(RemotePath.FileName)) + (folders.Count > 5 ? $" and {folders.Count - 5:N0} more" : "");
+        var chosen = UnlockChoice;
+        var names = string.Join(", ", chosen.Take(5).Select(RemotePath.FileName)) + (chosen.Count > 5 ? $" and {chosen.Count - 5:N0} more" : "");
         if (WillLock)
         {
-            main.SetUnlocked(hw, main.UnlockedFolders.Where(u => !folders.Any(f => RemotePath.IsSame(u, f))).ToList());
+            main.SetUnlocked(hw, main.UnlockedFolders.Where(u => !chosen.Any(c => RemotePath.IsSame(u, c))).ToList());
             BrowseStatus = $"🔒 Locked again: {names}";
         }
         else
         {
-            main.SetUnlocked(hw, ProtectedPaths.Unlock(main.UnlockedFolders, folders));
-            BrowseStatus = $"🔓 Unlocked: {names}. You can make changes there; Replace and transfers still leave {(folders.Count == 1 ? "it" : "them")} alone.";
+            main.SetUnlocked(hw, ProtectedPaths.Unlock(main.UnlockedFolders, chosen));
+            BrowseStatus = $"🔓 Unlocked: {names}. You can now rename, move or delete {(chosen.Count == 1 ? "it" : "them")}; Replace and transfers still leave {(chosen.Count == 1 ? "it" : "them")} alone.";
         }
     }
 

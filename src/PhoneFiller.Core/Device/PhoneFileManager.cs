@@ -19,12 +19,12 @@ public sealed class PhoneBusyException() : DeviceException("Another Phone Filler
 
 /// <summary>
 /// Renames, moves and permanently deletes files and folders on one phone, only strictly inside its target folder and never
-/// anything that is, is inside, or contains a protected folder, except in folders the user unlocked inside a protected one.
+/// anything that is, is inside, or contains a protected folder, except files and folders the user unlocked inside a protected one.
 /// A batch with any item that isn't allowed is refused as a whole. Nothing is ever overwritten. Each batch holds the phone's
 /// <see cref="DeviceLease"/>.
 /// </summary>
-/// <param name="device">The guarded client for this phone, which knows the same unlocked folders.</param>
-/// <param name="unlockedFolders">Folders inside a protected one that may be changed. The caller updates its list after a
+/// <param name="device">The guarded client for this phone, which knows the same unlocked files and folders.</param>
+/// <param name="unlockedFolders">Files and folders inside a protected folder that may be changed. The caller updates its list after a
 /// rename, move or delete (<see cref="ProtectedPaths.UnlockedAfterRename"/>, <see cref="ProtectedPaths.UnlockedAfterRemoval"/>).</param>
 public sealed class PhoneFileManager(
     SafeDeviceClient device, string serial, string hardwareId, string? target, Func<IReadOnlyCollection<string>> protectedFolders, string leaseDir,
@@ -54,21 +54,21 @@ public sealed class PhoneFileManager(
     }
 
     /// <summary>
-    /// Why this folder can't be unlocked for changes by hand, or null if it can. Only folders inside a protected folder can:
+    /// Why this file or folder can't be unlocked for changes by hand, or null if it can. Only what is inside a protected folder can:
     /// the protected folder itself is unprotected instead.
     /// </summary>
     public static string? UnlockBlockedReason(
-        string folder, string? target, IReadOnlyCollection<string> protectedFolders, IReadOnlyCollection<string>? unlockedFolders)
+        string path, string? target, IReadOnlyCollection<string> protectedFolders, IReadOnlyCollection<string>? unlockedFolders)
     {
-        if (string.IsNullOrWhiteSpace(folder) || RemotePath.HasDotSegment(folder)) return "This isn't a valid phone path.";
-        var name = RemotePath.FileName(folder);
-        if (ProtectedPaths.Covering(folder, protectedFolders) == null) return $"{name} isn't inside a protected folder, so there is nothing to unlock.";
-        if (ProtectedPaths.UnlockedBy(folder, unlockedFolders) is { } u && ProtectedPaths.Locking(folder, protectedFolders, unlockedFolders) == null)
-            return RemotePath.IsSame(u, folder) ? $"{name} is already unlocked." : $"{name} is already unlocked, because it is inside {u}.";
+        if (string.IsNullOrWhiteSpace(path) || RemotePath.HasDotSegment(path)) return "This isn't a valid phone path.";
+        var name = RemotePath.FileName(path);
+        if (ProtectedPaths.Covering(path, protectedFolders) == null) return $"{name} isn't inside a protected folder, so there is nothing to unlock.";
+        if (ProtectedPaths.UnlockedBy(path, unlockedFolders) is { } u && ProtectedPaths.Locking(path, protectedFolders, unlockedFolders) == null)
+            return RemotePath.IsSame(u, path) ? $"{name} is already unlocked." : $"{name} is already unlocked, because it is inside {u}.";
         // As if it were unlocked: whatever still blocks it can't be solved by unlocking.
-        if (ProtectedPaths.Locking(folder, protectedFolders, [folder]) != null)
-            return $"{name} is a protected folder itself. Unlock folders inside it, or remove its protected status.";
-        return BlockedReason(folder, target, protectedFolders, [folder]);
+        if (ProtectedPaths.Locking(path, protectedFolders, [path]) != null)
+            return $"{name} is a protected folder itself. Unlock what is inside it, or remove its protected status.";
+        return BlockedReason(path, target, protectedFolders, [path]);
     }
 
     /// <summary>Why <paramref name="paths"/> can't be moved into <paramref name="destination"/>, or null if they can.</summary>
@@ -80,7 +80,7 @@ public sealed class PhoneFileManager(
             return "Items can only be moved to the target folder or a folder inside it.";
         if (ProtectedPaths.Locking(destination, protectedFolders, unlockedFolders) is { } by)
             return ProtectedPaths.ContainsUnlocked(destination, unlockedFolders)
-                ? $"🔒 {RemotePath.FileName(destination)} is protected. Open it to reach the folders you unlocked inside it."
+                ? $"🔒 {RemotePath.FileName(destination)} is protected. Only folders you unlocked inside it can take files."
                 : $"🔒 {by} is protected.";
         if (paths.FirstOrDefault(p => RemotePath.IsSameOrInside(destination, p)) is { } self)
             return $"{RemotePath.FileName(self)} can't be moved into itself.";
@@ -156,7 +156,7 @@ public sealed class PhoneFileManager(
         var guard = device;
         if (Unlocked.Any(u => RemotePath.IsSame(u, path)) && ProtectedPaths.IsProtected(path, protectedFolders()))
         {
-            // An unlocked folder's new name is in the locked folder around it. Nothing there is overwritten, and the name of
+            // The new name of something unlocked is in the locked folder around it. Nothing there is overwritten, and the name of
             // a protected folder is still refused.
             Allow([to], to);
             guard = device.AlsoUnlocking(path, to, temp);

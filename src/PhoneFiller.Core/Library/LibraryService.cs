@@ -184,11 +184,11 @@ public sealed class LibraryService : IDisposable
     {
         if (!IsFullScanRunning)
         {
-            Status = _roots.Count == 0 ? "No library folders set"
+            Status = _roots.Count == 0 ? "No music folders added"
                 : !_watch ? "Automatic updates are off"
                 : _watcher == null ? "Not watching"
                 : _watcher.MissingRoots is { Count: > 0 } missing
-                    ? $"Can't see {string.Join(", ", missing)} (will keep checking)"
+                    ? $"Can't see {string.Join(", ", missing)}. Will keep checking."
                     : $"Watching {string.Join(", ", _watcher.WatchedRoots)}";
         }
         StatusChanged?.Invoke();

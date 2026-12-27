@@ -97,7 +97,7 @@ public sealed record WifiResult(bool Ok, string Message, string? PhoneSerial = n
 public static class AdbOutput
 {
     private const string SameNetwork =
-        "Check that the phone and this PC are on the same WiFi network (guest networks and some mesh or \"client isolation\" settings block this).";
+        "Check that the phone and this PC are on the same Wi-Fi network (guest networks and some mesh or \"client isolation\" settings block this).";
 
     /// <summary>`adb pair` output, e.g. "Successfully paired to 192.168.1.23:37199 [guid=adb-1A2B3C4D-x7Yz9Q]".</summary>
     public static WifiResult ParsePair(string output)
@@ -109,12 +109,12 @@ public static class AdbOutput
             return new WifiResult(true, "Paired.", m.Success ? WifiNames.SerialFromServiceName(m.Groups[1].Value) : null);
         }
         if (Has(output, "Wrong password"))
-            return new WifiResult(false, "The phone turned the pairing down. If you typed a code, check it: it changes each time the " +
+            return new WifiResult(false, "Your phone didn't accept the pairing. If you typed a code, check it, because it changes each time the " +
                                          "pairing screen opens. Keep that screen open on the phone until pairing finishes.");
         if (Has(output, "timed out"))
             return new WifiResult(false, "The phone didn't answer in time. " + SameNetwork);
         if (IsUnreachable(output) || Has(output, "Unable to start pairing"))
-            return new WifiResult(false, "Couldn't reach the phone to pair. " + SameNetwork + " The pairing screen must still be open on the phone.");
+            return new WifiResult(false, "Couldn't reach the phone. " + SameNetwork + " The pairing screen must still be open on the phone.");
         return new WifiResult(false, "Pairing didn't work: " + Clean(output));
     }
 
@@ -129,8 +129,8 @@ public static class AdbOutput
             return new WifiResult(false, "The phone isn't paired with this PC (or the pairing was removed on the phone). Pair it first in step 2.");
         if (Has(output, "refused") || Has(output, "10061"))
             return new WifiResult(false, $"The phone isn't accepting connections at {address}. The port changes every time Wireless debugging is " +
-                                         "turned on: check the address at the top of the phone's Wireless debugging screen. Once the phone is " +
-                                         "paired, Phone Filler finds the new port by itself.");
+                                         "turned on, so check the address at the top of the phone's Wireless debugging screen. Once the phone is " +
+                                         "paired, Phone Filler finds the new port for you.");
         if (Has(output, "timed out") || IsUnreachable(output))
             return new WifiResult(false, $"Couldn't reach the phone at {address}. " + SameNetwork);
         return new WifiResult(false, "Couldn't connect: " + Clean(output));
@@ -193,9 +193,9 @@ public sealed class WifiSetup(IAdbCli cli, TimeSpan? pollInterval = null)
             var pairing = (await cli.MdnsServicesAsync(ct)).Where(s => s.IsPairing && s.PhoneSerial != null).ToList();
             if (pairing.Count == 0)
                 return new WifiResult(false, "Couldn't find a phone showing a pairing code. Keep \"Pair device with pairing code\" open on the " +
-                                             "phone, and check the phone and this PC are on the same WiFi. You can also type the IP address & port shown under the code.");
+                                             "phone, and check that the phone and this PC are on the same Wi-Fi network. You can also type the IP address and port shown under the code.");
             if (pairing.Select(s => s.Address).Distinct().Count() > 1)
-                return new WifiResult(false, "More than one phone is showing a pairing code. Type the IP address & port shown under the code on yours.");
+                return new WifiResult(false, "More than one phone is showing a pairing code. Type the IP address and port shown under the code on yours.");
             addr = pairing[0].Address;
         }
         var (_, output) = await cli.PairAsync(addr, digits, ct);
@@ -224,15 +224,15 @@ public sealed class WifiSetup(IAdbCli cli, TimeSpan? pollInterval = null)
             }
             await Task.Delay(_poll, ct);
         }
-        return last is { Ok: false } ? last with { Message = "Paired, but connecting failed. " + last.Message }
-            : new WifiResult(false, "Paired, but the phone didn't show up to connect. Check Wireless debugging is still on. " +
-                                    "Phone Filler keeps looking for it in the background.");
+        return last is { Ok: false } ? last with { Message = "Paired, but couldn't connect. " + last.Message }
+            : new WifiResult(false, "Paired, but the phone hasn't connected yet. Check that Wireless debugging is still on. " +
+                                    "Phone Filler will keep looking for it.");
     }
 
     public async Task<WifiResult> ConnectAsync(string address, CancellationToken ct)
     {
         var addr = WifiNames.NormalizeAddress(address);
-        if (addr.Length == 0) return new WifiResult(false, "Enter the IP address & port shown at the top of the phone's Wireless debugging screen.");
+        if (addr.Length == 0) return new WifiResult(false, "Enter the IP address and port shown at the top of the phone's Wireless debugging screen.");
         var (_, output) = await cli.ConnectAsync(addr, ct);
         return AdbOutput.ParseConnect(output, addr);
     }
@@ -269,16 +269,16 @@ public sealed class WifiSetup(IAdbCli cli, TimeSpan? pollInterval = null)
     /// </summary>
     public async Task<WifiResult> SwitchUsbToWifiAsync(IDeviceClient device, string usbSerial, IProgress<string>? status, CancellationToken ct)
     {
-        status?.Report("Finding the phone's WiFi address…");
+        status?.Report("Finding the phone's Wi-Fi address…");
         var ip = WifiNames.ParsePhoneIp(await device.ShellAsync(usbSerial, "ip -f inet addr show wlan0 2>/dev/null", ct))
                  ?? WifiNames.ParsePhoneIp(await device.ShellAsync(usbSerial, "ip route 2>/dev/null | grep wlan", ct));
         if (ip == null)
-            return new WifiResult(false, "The phone doesn't seem to be on WiFi. Connect it to the same WiFi network as this PC, then try again.");
+            return new WifiResult(false, "The phone doesn't seem to be on Wi-Fi. Connect it to the same Wi-Fi network as this PC, then try again.");
 
-        status?.Report("Switching the phone to WiFi mode…");
+        status?.Report("Switching the phone to Wi-Fi…");
         var (_, output) = await cli.RunAsync(["-s", usbSerial, "tcpip", UsbToWifiPort.ToString()], ct, TimeSpan.FromSeconds(15));
         if (!output.Contains("restarting", StringComparison.OrdinalIgnoreCase))
-            return new WifiResult(false, "The phone didn't switch to WiFi mode: " + (output.Length == 0 ? "no response" : output));
+            return new WifiResult(false, "The phone didn't switch to Wi-Fi: " + (output.Length == 0 ? "no response" : output));
 
         var address = $"{ip}:{UsbToWifiPort}";
         status?.Report($"Connecting to {address}…");

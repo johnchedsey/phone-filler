@@ -25,7 +25,7 @@ public partial class QuickSendViewModel : ObservableObject
     private readonly string _logFile = Path.Combine(AppPaths.DataDir, "quicksend.log");
 
     [ObservableProperty] private string _title = "Send to phone";
-    [ObservableProperty] private string _status = "Collecting selected files…";
+    [ObservableProperty] private string _status = "Getting the selected files…";
     [ObservableProperty] private string _detail = "";
     [ObservableProperty] private double _percent;
     [ObservableProperty] private bool _isIndeterminate = true;
@@ -120,30 +120,30 @@ public partial class QuickSendViewModel : ObservableObject
         IsIndeterminate = true;
         Percent = 0;
         Detail = "";
-        Status = "Collecting selected files…";
+        Status = "Getting the selected files…";
     }
 
     private async Task<bool> SendBatchAsync(List<string> paths, int round)
     {
         var loaded = SettingsStore.LoadDetailed();
         if (loaded.Status == SettingsLoadStatus.Unreadable)
-            return Fail($"Phone Filler's settings can't be read ({loaded.Problem}). Open Phone Filler to sort it out.", openApp: true);
+            return Fail($"Phone Filler can't read its settings ({loaded.Problem}). Open Phone Filler to fix this.", openApp: true);
         var settings = loaded.Settings;
         var folders = paths.Count(Directory.Exists);
         IsIndeterminate = true;
         Status = "Finding music files…";
         var files = await Task.Run(() => Core.Selection.QuickSend.ExpandPaths(paths, settings.Extensions));
         Log($"round {round}: {paths.Count} selected → {files.Count} audio files");
-        if (files.Count == 0) return Fail(folders > 0 ? "No music files found in the selected folder." : "The selection contains no music files.");
+        if (files.Count == 0) return Fail(folders > 0 ? "There's no music in the selected folder." : "None of the selected files are music.");
 
         Title = folders > 0
             ? (folders == 1 ? $"Send album to phone: {Path.GetFileName(paths.First(Directory.Exists).TrimEnd('\\'))}" : $"Send {folders} albums to phone")
-            : files.Count == 1 ? $"Send track to phone: {Path.GetFileNameWithoutExtension(files[0])}" : $"Send {files.Count} tracks to phone";
+            : files.Count == 1 ? $"Send song to phone: {Path.GetFileNameWithoutExtension(files[0])}" : $"Send {files.Count:N0} songs to phone";
 
         // --- phone
-        Status = "Looking for the phone…";
+        Status = "Looking for your phone…";
         var adbPath = AdbLocator.Find(settings.AdbPath);
-        if (adbPath == null) return Fail("adb is not installed. Open Phone Filler › Settings and click Download platform-tools.", openApp: true);
+        if (adbPath == null) return Fail("Phone Filler needs a small tool from Google to connect. Open Phone Filler and download it in Settings.", openApp: true);
         var cli = new AdbCli(adbPath);
         await cli.EnsureServerAsync(_cts.Token);
         var adb = new AdbClient();
@@ -151,7 +151,7 @@ public partial class QuickSendViewModel : ObservableObject
         if (ready.Count == 0 && settings.PairedPhones.Count > 0)
         {
             // A phone used over WiFi before may just need reconnecting (its port changes when Wireless debugging restarts).
-            Status = "Looking for your phone on WiFi…";
+            Status = "Looking for your phone on Wi-Fi…";
             var r = await new WifiSetup(cli).ReconnectAsync(settings.PairedPhones, _cts.Token);
             Log("wifi reconnect: " + (r?.Message ?? "no paired phone found"));
             for (var i = 0; i < 5 && r is { Ok: true } && ready.Count == 0; i++)
@@ -161,7 +161,7 @@ public partial class QuickSendViewModel : ObservableObject
             }
         }
         if (ready.Count == 0)
-            return Fail("No phone connected. Plug it in (USB debugging on), or turn on Wireless debugging on a phone set up for WiFi, then try again.", openApp: true);
+            return Fail("No phone connected. Plug it in with USB debugging on, or turn on Wireless debugging if you've set up Wi-Fi. Then try again.", openApp: true);
 
         DeviceInfo? device = null;
         string? hwId = null;
@@ -176,11 +176,11 @@ public partial class QuickSendViewModel : ObservableObject
             }
         }
         if (device == null || ds == null || hwId == null)
-            return Fail($"No target folder is set for {ready[0].Model}. Open Phone Filler › Phone and choose one.", openApp: true);
+            return Fail($"You haven't chosen a destination folder on {ready[0].Model}. Open Phone Filler and choose one on the Phone page.", openApp: true);
         if (AppSettings.ValidateFolders(ds.TargetFolder, ds.ProtectedFolders) is { } err) return Fail(err, openApp: true);
 
         if (DeviceLease.IsHeld(AppPaths.LocksDir, hwId))
-            return Fail("Phone Filler is already sending music to this phone. Try again when that has finished.", openApp: true);
+            return Fail("Phone Filler is already sending music to this phone. Try again when that's finished.", openApp: true);
         var protectedFolders = ds.ProtectedFolders.ToList();
         var phone = new SafeDeviceClient(adb, () => protectedFolders);
         var target = ds.TargetFolder!;
@@ -193,19 +193,19 @@ public partial class QuickSendViewModel : ObservableObject
         var tracks = await Task.Run(() => files.Select(f => TagReader.Read(new FileInfo(f), out _)).ToList());
         var plan = Core.Selection.QuickSend.Plan(tracks, target, prot, existing);
         foreach (var s in plan.Skipped) Log($"skip {s.Path}: {s.Reason}");
-        var skippedNote = plan.Skipped.Count > 0 ? $"{plan.Skipped.Count} already on the phone, skipped." : "";
+        var skippedNote = plan.Skipped.Count > 0 ? $"Skipped {plan.Skipped.Count:N0} already on the phone." : "";
 
         if (plan.Items.Count == 0)
         {
-            Done(files.Count == 1 ? "That track is already on the phone." : $"All {files.Count} tracks are already on the phone.", "");
+            Done(files.Count == 1 ? "That song is already on the phone." : $"All {files.Count:N0} songs are already on the phone.", "");
             return true;
         }
 
         var free = await phone.GetFreeSpaceAsync(device.Serial, RemotePath.VolumeOf(target), _cts.Token);
         var reserve = (long)(settings.ReserveGb * (1L << 30));
         if (plan.TotalBytes > free - reserve)
-            return Fail($"Not enough space: needs {Fmt.Bytes(plan.TotalBytes)}, the phone has {Fmt.Bytes(Math.Max(0, free - reserve))} available " +
-                        $"(keeping {settings.ReserveGb:0.#} GB free).");
+            return Fail($"There isn't enough space on the phone. You need {Fmt.Bytes(plan.TotalBytes)}, but only {Fmt.Bytes(Math.Max(0, free - reserve))} is available " +
+                        $"after keeping {settings.ReserveGb:0.#} GB free.");
 
         // --- transfer (journaled, so an interruption can be resumed from the main app)
         var journal = new TransferJournal(new Database(AppPaths.DatabaseFile));
@@ -213,11 +213,11 @@ public partial class QuickSendViewModel : ObservableObject
         var engine = new TransferEngine(phone, journal, () => protectedFolders, AppPaths.LocksDir);
         engine.Log += m => Log(m);
         IsIndeterminate = false;
-        Status = $"Sending {plan.Items.Count} file(s), {Fmt.Bytes(plan.TotalBytes)} → {device.Model}";
+        Status = $"Sending {Wording.Count(plan.Items.Count, "song")} ({Fmt.Bytes(plan.TotalBytes)}) to {device.Model}…";
         var progress = new Progress<TransferProgress>(p =>
         {
             Percent = p.BytesTotal > 0 ? 100.0 * p.BytesDone / p.BytesTotal : 0;
-            Detail = $"{p.FilesDone} / {p.FilesTotal}   {p.CurrentFile}" + (p.BytesPerSecond > 0 ? $"   ·   {Fmt.Bytes((long)p.BytesPerSecond)}/s over {p.Connection}" : "");
+            Detail = $"{p.FilesDone:N0} of {p.FilesTotal:N0}   {p.CurrentFile}" + (p.BytesPerSecond > 0 ? $"   ·   {Fmt.Bytes((long)p.BytesPerSecond)}/s over {p.Connection}" : "");
         });
         var ct = _cts.Token;
         var outcome = await Task.Run(() => engine.RunAsync(jobId, device.Serial, progress, null, ct)); // off the UI thread
@@ -229,13 +229,13 @@ public partial class QuickSendViewModel : ObservableObject
         }
 
         if (outcome.Status != JobStatus.Completed)
-            return Fail((outcome.Message ?? "Transfer interrupted.") + " Open Phone Filler to resume it.", openApp: true);
+            return Fail((outcome.Message ?? "Transfer stopped.") + " Open Phone Filler to resume it.", openApp: true);
 
         if (settings.MediaScanAfterTransfer)
         {
             try { await engine.RequestMediaScanAsync(engine.Serial ?? device.Serial, target); } catch (Exception ex) { Log("media scan: " + ex.Message); }
         }
-        Done(outcome.Failed > 0 ? $"Sent {outcome.Done} file(s); {outcome.Failed} failed." : $"Sent {outcome.Done} file(s) to {device.Model}.", skippedNote);
+        Done(outcome.Failed > 0 ? $"Sent {Wording.Count(outcome.Done, "song")}, but {outcome.Failed:N0} failed." : $"Sent {Wording.Count(outcome.Done, "song")} to {device.Model}.", skippedNote);
         return true;
     }
 

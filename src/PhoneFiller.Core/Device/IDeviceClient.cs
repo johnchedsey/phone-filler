@@ -5,7 +5,7 @@ namespace PhoneFiller.Core.Device;
 public sealed record DeviceInfo(string Serial, string State, string Model, bool IsWifi)
 {
     public bool IsReady => State == "device";
-    public override string ToString() => $"{Model} ({(IsWifi ? "WiFi" : "USB")}) {(IsReady ? "" : "– " + State)}".Trim();
+    public override string ToString() => $"{Model} ({(IsWifi ? "Wi-Fi" : "USB")}) {(IsReady ? "" : "– " + State)}".Trim();
 }
 
 public sealed record RemoteEntry(string Name, string FullPath, bool IsDirectory, long Size);
@@ -14,7 +14,7 @@ public class DeviceException(string message, Exception? inner = null) : Exceptio
 
 /// <summary>A rename was refused because something already has the destination name (nothing is ever overwritten).</summary>
 public sealed class DestinationExistsException(string path)
-    : DeviceException($"Something with this name is already on the phone, so it was left as it is: {path}")
+    : DeviceException($"Something with that name is already on the phone, so it was left alone: {path}")
 {
     public string Path { get; } = path;
 }

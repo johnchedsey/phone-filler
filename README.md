@@ -24,11 +24,11 @@ Built for big libraries: it is tested with more than 50,000 tracks in mixed form
 - **Profiles.** Save a set of genres, quotas, mode and size, and load it later.
 - **Protected folders.** Pick one or more folders on the phone for music you keep there permanently; they're marked with
   🔒. Phone Filler reads them but never writes, renames or deletes anything in them, and skips any library track already
-  in one. A protected folder can sit inside the target folder (for example target `Music`, protected `Music/!Music`).
-- **Target folder.** The transfer queue is copied here. Each run asks whether to **Replace** what's there (after a confirmation) or
+  in one. A protected folder can sit inside the destination folder (for example destination `Music`, protected `Music/!Music`).
+- **Destination folder.** The transfer queue is copied here. Each run asks whether to **Replace** what's there (after a confirmation) or
   **Add** to it, skipping duplicates.
 - **Send hand-picked tracks.** In the Library, select one or more tracks, right-click and choose **Send to phone** (or
-  **Send N tracks to phone**). They're added to the target folder of the connected phone; tracks already on it are
+  **Send N songs to phone**). They're added to the destination folder of the connected phone; tracks already on it are
   skipped, and nothing is replaced or deleted. Progress shows under the library.
 - **Progress and resume.** Each transfer is saved to disk before any file is sent. If the cable is pulled or the PC
   sleeps, it picks up where it stopped.
@@ -41,7 +41,7 @@ Built for big libraries: it is tested with more than 50,000 tracks in mixed form
 - **Keeps itself up to date.** It watches your music folders, so added, changed and deleted files are picked up within
   seconds. It runs in the system tray and can start with Windows.
 - **Right-click send.** In File Explorer, "Send to phone" on audio files and "Send album to phone" on folders copy them
-  straight to the target folder.
+  straight to the destination folder.
 - **USB or WiFi.** Uses Android's own debugging connection (ADB). WiFi pairing is a QR-code scan (Android 11+), after
   which the phone reconnects by itself. A phone on USB can also be switched to WiFi with one click.
 
@@ -75,7 +75,7 @@ This produces `publish\PhoneFiller.exe`, about 175 MB.
 Open **Settings**, click **Add folder…** and choose your music folder(s). The first scan reads the tags of every file. On
 a large library this takes a while; later scans only re-read files whose size or date changed. While you're there:
 
-- Click **Download platform-tools from Google** if adb isn't found.
+- Click **Download from Google**, under **Phone connection tool (adb)**, if adb isn't found.
 - Optionally click **Add to Explorer menu** for the right-click send entries.
 
 ### 3. Connect your phone
@@ -102,32 +102,32 @@ tap. Android switches Wireless debugging off when the phone leaves that WiFi net
 
 **USB → WiFi shortcut (any Android version)**
 
-With the phone plugged in, click **Switch this phone to WiFi** on the Phone page, then unplug the cable. No pairing is
+With the phone plugged in, click **Switch this phone to Wi-Fi** on the Phone page, then unplug the cable. No pairing is
 needed. It lasts until the phone restarts.
 
 ### 4. Choose the phone folders
 
 On the **Phone** page, browse the phone's storage:
-- **🔒 Add as PROTECTED folder** on each folder holding music you keep long-term (optional; add as many as you like).
-  To stop protecting one, select it and click **Remove Protected Status**, or use the ✕ next to it under **Current folders**.
-- **🔓 Unlock for changes** on files or folders *inside* a protected one that you want to tidy up yourself (see below).
-- **Set as TARGET folder** on the folder that should receive the random picks, for example `Music/Random`.
+- **🔒 Protect this folder** on each folder holding music you keep long-term (optional; add as many as you like).
+  To stop protecting one, select it and click **Stop protecting**, or use the ✕ next to it under **Your folders**.
+- **🔓 Unlock** on files or folders *inside* a protected one that you want to tidy up yourself (see below).
+- **Set as destination** on the folder that should receive the random picks, for example `Music/Random`.
 
-A protected folder may be inside the target: **Replace** then empties the target except for the protected folders. The
-target itself can't be a protected folder or inside one. System folders (`DCIM`, `Pictures`, `Download`, `Documents`,
-`Movies`, `Podcasts` and the like, and anything in `Android/`) can't be the target either, because Replace would wipe them;
+A protected folder may be inside the destination: **Replace** then empties the destination except for the protected folders. The
+destination itself can't be a protected folder or inside one. System folders (`DCIM`, `Pictures`, `Download`, `Documents`,
+`Movies`, `Podcasts` and the like, and anything in `Android/`) can't be the destination either, because Replace would wipe them;
 a folder of your own inside one is fine. Folders are remembered per phone, whether it's connected by USB
 or WiFi.
 
-**Tidying up.** Inside the target folder you can also rename, move and delete files and folders: select rows (Ctrl or Shift
+**Tidying up.** Inside the destination folder you can also rename, move and delete files and folders: select rows (Ctrl or Shift
 for several) and use the buttons, the right-click menu, F2 or Delete. The rest of the phone can only be browsed, and
 protected folders stay untouched. Deleting is **permanent**, so it always asks first, with the number of files and their
 size. Nothing is overwritten, and changes wait while a transfer is running.
 
 **Tidying up inside a protected folder.** Select what you want to change in it, such as an artist, an album or a single song, and click
-**🔓 Unlock for changes**. You can then rename, move and delete it (for a folder, also what is in it), while the rest of the protected folder
+**🔓 Unlock**. You can then rename, move and delete it (for a folder, also what is in it), while the rest of the protected folder
 stays locked. This only allows what you do by hand: **Replace** still keeps what you unlocked, and nothing is sent there.
-It stays unlocked until you click **🔒 Lock again** or the ✕ under **Current folders**. If you move music out to a folder that
+It stays unlocked until you click **🔒 Lock** or the ✕ under **Your folders**. If you move music out to a folder that
 isn't protected, the app warns you, because the next Replace would delete it.
 
 ### 5. Fill it
@@ -136,44 +136,44 @@ isn't protected, the app warns you, because the next Replace would delete it.
    without a phone connected, and the queue is remembered when you close the app. (The genre list on this page only
    changes what you see.)
 2. On the **Transfer** page:
-   - Choose Replace or Add for the target folder. The rest of the page unlocks once you do.
-   - Set **Max data**, and choose whether the **Random fill** uses **Single tracks** or **Whole albums**. Artist tracks are
-     always single tracks.
-   - Under **Include tracks from these artists**, type a name to find an artist in your library, or click **🎲 Random
-     artist**. Then set how many tracks you want from each. **Add artist tracks to queue** puts them in the queue without
+   - Choose Replace or Add for the destination folder. The rest of the page unlocks once you do.
+   - Set the **Size limit**, and choose whether to **Fill with** **Single songs** or **Whole albums**. Artist songs are
+     always single songs.
+   - Under **Songs from specific artists**, type a name to find an artist in your library, or click **🎲 Random
+     artist**. Then set how many tracks you want from each. **Add artist songs to queue** puts them in the queue without
      any random tracks. The ✕ takes out just that artist, and **Clear all** takes out every one.
    - Click genres to cycle them between include only (✓), exclude (✕) and no filter.
-   - Click **Preview** to fill the rest of the queue with random tracks, then **Start transfer**.
+   - Click **Fill queue** to fill the rest of the queue with random tracks, then **Start transfer**.
 
-The queue is sent in this order: your **picked** tracks, then the **artist** tracks, then **random** tracks up to Max data.
+The queue is sent in this order: your **picked** tracks, then the **artist** tracks, then **random** tracks up to the size limit.
 
-- **Reroll** replaces only the random tracks. **Choose different tracks**, under the artist list, replaces only the
+- **Reroll** replaces only the random tracks. **🎲 Reroll artist songs**, under the artist list, replaces only the
   artist tracks.
-- Changing Max data, the random fill or the genres doesn't touch the queue you have; it applies the next time you click
-  **Preview** or **Reroll**.
+- Changing the size limit, the random fill or the genres doesn't touch the queue you have; it applies the next time you click
+  **Fill queue** or **Reroll**.
 - **Remove selected** takes any tracks out of the queue, and they aren't chosen again until the queue is cleared or sent.
   **Clear queue** empties it. **Undo** takes back the last change to the queue: the last batch added, or the last removal.
 - Picked tracks ignore the genre filter, and count towards their artist's number.
-- If your picked tracks reach Max data you get a warning. They are all still sent, as long as the phone has room, but no
+- If your picked tracks reach the size limit you get a warning. They are all still sent, as long as the phone has room, but no
   artist or random tracks are added.
 - Picked tracks leave the queue once a transfer has finished. Ones that failed stay for the next run.
 
-A preview belongs to the phone and folders it was made for. If no phone was connected when you clicked Preview, or the
-phone, its folders or Replace/Add changed since, click **Preview** again before starting.
+A filled queue belongs to the phone and folders it was made for. If no phone was connected when you clicked Fill queue, or the
+phone, its folders or Replace/Add changed since, click **Fill queue** again before starting.
 
 If a transfer is interrupted, a banner offers to **resume** it the next time the phone is connected. Only one transfer
 writes to a phone at a time: while a right-click send is running, the main window waits for it, and the other way round.
 
 ## How it avoids duplicates
 
-A library track is skipped if a file with the **same name and size** is already in a protected folder or the target folder on the
+A library track is skipped if a file with the **same name and size** is already in a protected folder or the destination folder on the
 phone. If the names differ, it also compares a normalized "artist – title" taken from the phone's folder and file names.
 
 ## Explorer right-click menu
 
 After **Settings → Add to Explorer menu**, right-click music files or folders and choose **Send to phone** or **Send album
 to phone**. On Windows 11 these are under **Show more options** (or Shift+right-click). Selecting many files at once sends
-them as a single transfer. Quick sends go to the target folder, skip anything already on the phone, and never overwrite.
+them as a single transfer. Quick sends go to the destination folder, skip anything already on the phone, and never overwrite.
 
 The menu points at the exe that registered it. If you move or rebuild the app elsewhere, click **Add** again.
 
@@ -194,7 +194,7 @@ where you are.
 ## Running in the background
 
 Closing the window keeps Phone Filler running in the tray, watching your library folders. Right-click the tray icon for
-**Open**, **Rescan library now** or **Quit**. Both background options are in Settings:
+**Open**, **Rescan library** or **Quit**. Both background options are in Settings:
 
 - **Watch library folders for changes.** Turn it off for manual-only scanning.
 - **Start with Windows.** Starts at sign-in in the tray, with no window.

@@ -1,7 +1,7 @@
 <Window x:Class="PhoneFiller.App.Views.MoveToWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="Move to folder on phone" Width="520" Height="520" MinWidth="360" MinHeight="300" ShowInTaskbar="False"
+        Title="Move to another folder" Width="520" Height="520" MinWidth="360" MinHeight="300" ShowInTaskbar="False"
         WindowStartupLocation="CenterOwner" Background="{DynamicResource Panel}" FontSize="13">
     <DockPanel Margin="14">
         <TextBlock x:Name="What" DockPanel.Dock="Top" TextWrapping="Wrap" Margin="0,0,0,8"/>

@@ -30,7 +30,7 @@ internal sealed class ConnectionPicker(IDeviceClient device, string hardwareId, 
     public string Serial { get; private set; } = serial;
     public string Name => NameOf(Serial);
 
-    private static string NameOf(string serial) => AdbClient.IsWifiSerial(serial) ? "WiFi" : "USB";
+    private static string NameOf(string serial) => AdbClient.IsWifiSerial(serial) ? "Wi-Fi" : "USB";
 
     /// <summary>Between files: switches to a faster connection if there is one. True if it switched.</summary>
     public async Task<bool> SwitchToFasterAsync(CancellationToken ct)

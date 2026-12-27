@@ -50,7 +50,7 @@ public partial class MoveToWindow : Window
                                                   !_moving.Any(m => RemotePath.IsSame(m, e.FullPath))).ToList();
         }
         catch (OperationCanceledException) { error = "The phone didn't answer."; }
-        catch (Exception ex) { error = "Cannot open folder: " + ex.Message; }
+        catch (Exception ex) { error = "Couldn't open the folder: " + ex.Message; }
         finally { _loading = false; }
         UpdateState();
         if (error != null) Status.Text = error;
@@ -61,7 +61,7 @@ public partial class MoveToWindow : Window
         var why = PhoneFileManager.DestinationBlockedReason(_moving, Chosen, _target, _protected, _unlocked);
         MoveButton.IsEnabled = !_loading && why == null && PathText.Text.Length > 0;
         UpButton.IsEnabled = !_loading && !RemotePath.IsSame(_path, _target);
-        Status.Text = why ?? $"Moves to {Chosen}. Double-click or Enter opens a folder, Backspace goes up.";
+        Status.Text = why ?? $"Move to {Chosen}";
     }
 
     private async void Up_Click(object sender, RoutedEventArgs e) => await OpenAsync(RemotePath.Parent(_path));

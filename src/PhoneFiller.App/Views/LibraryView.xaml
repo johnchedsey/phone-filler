@@ -31,21 +31,17 @@
             <Border Grid.Row="2" Style="{StaticResource Card}" Margin="0" Padding="8">
                 <DockPanel>
                     <DockPanel DockPanel.Dock="Top" Margin="0,0,0,4">
-                        <Button DockPanel.Dock="Right" Content="All" Command="{Binding ClearFiltersCommand}" Margin="0" Padding="6,0" ToolTip="Clear artist, album and search filters"/>
+                        <Button DockPanel.Dock="Right" Content="All" Command="{Binding ClearFiltersCommand}" Margin="0" Padding="6,0" ToolTip="Clear the artist, album and search filters"/>
                         <TextBlock Text="Artists" FontWeight="SemiBold" VerticalAlignment="Center"/>
                     </DockPanel>
-                    <TextBox DockPanel.Dock="Top" Text="{Binding ArtistFilter, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,0,4" ToolTip="Filter artists"/>
-                    <ListBox ItemsSource="{Binding Artists}" SelectedItem="{Binding SelectedArtist}" BorderThickness="0" HorizontalContentAlignment="Stretch"
+                    <TextBox DockPanel.Dock="Top" Text="{Binding ArtistFilter, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,0,4" ToolTip="Search artists"/>
+                    <ListBox ItemsSource="{Binding Artists}" SelectedItem="{Binding SelectedArtist}" BorderThickness="0" HorizontalContentAlignment="Stretch" ScrollViewer.HorizontalScrollBarVisibility="Disabled"
                              VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling">
                         <ListBox.ItemTemplate>
                             <DataTemplate DataType="{x:Type vm:ArtistFacet}">
                                 <DockPanel>
-                                    <TextBlock DockPanel.Dock="Right" Foreground="{DynamicResource Muted}" Margin="6,0,0,0">
-                                        <Run Text="{Binding Albums, Mode=OneWay}"/>
-                                        <Run Text="alb ·"/>
-                                        <Run Text="{Binding Tracks, Mode=OneWay}"/>
-                                    </TextBlock>
-                                    <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis"/>
+                                    <TextBlock DockPanel.Dock="Right" Text="{Binding Counts}" Foreground="{DynamicResource Muted}" Margin="6,0,0,0"/>
+                                    <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Name}"/>
                                 </DockPanel>
                             </DataTemplate>
                         </ListBox.ItemTemplate>
@@ -69,7 +65,7 @@
             <DockPanel DockPanel.Dock="Top" Margin="0,0,0,8" KeyboardNavigation.TabNavigation="Local">
                 <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
                     <Button x:Name="ColumnsButton" Content="Columns ▾" Click="ColumnsButton_Click" Margin="12,0,0,0"
-                            ToolTip="Choose which columns to show (or right-click a column heading)"/>
+                            ToolTip="Choose which columns to show. You can also right-click a column heading."/>
                     <TextBlock Text="Group by" VerticalAlignment="Center" Margin="12,0,6,0"/>
                     <ComboBox AutomationProperties.Name="Group by" ItemsSource="{x:Static vm:LibraryViewModel.GroupOptions}" SelectedItem="{Binding GroupBy}" Width="120" Margin="0,0,12,0"/>
                     <Button Command="{Binding RescanCommand}" Margin="0">
@@ -86,7 +82,7 @@
                     </Button>
                 </StackPanel>
                 <TextBlock Text="🔍" VerticalAlignment="Center" Margin="0,0,6,0"/>
-                <TextBox TabIndex="1" AutomationProperties.Name="Search the library" Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged}" ToolTip="Search artist, album, title, genre, year, filename (all words must match)"/>
+                <TextBox TabIndex="1" AutomationProperties.Name="Search the library" Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged}" ToolTip="Search by artist, album, title, genre, year or file name. Results match every word you type."/>
             </DockPanel>
 
             <StackPanel DockPanel.Dock="Top" Margin="0,0,0,8" Visibility="{Binding IsScanning, Converter={StaticResource BoolToVis}}">
@@ -98,7 +94,7 @@
                 <Border Background="{DynamicResource InfoStrip}" CornerRadius="4" Padding="8,5" Margin="0,0,0,6"
                         Visibility="{Binding Transfer.IsRunning, Converter={StaticResource BoolToVis}}">
                     <DockPanel>
-                        <Button DockPanel.Dock="Right" Content="Cancel" Command="{Binding Transfer.CancelCommand}" Margin="8,0,0,0"/>
+                        <Button DockPanel.Dock="Right" Content="Stop" Command="{Binding Transfer.CancelCommand}" Margin="8,0,0,0"/>
                         <TextBlock DockPanel.Dock="Top" TextTrimming="CharacterEllipsis">
                             <Run Text="📱 Sending to phone:" FontWeight="SemiBold"/>
                             <Run Text="{Binding Transfer.ProgressText, Mode=OneWay}"/>
@@ -151,7 +147,7 @@
                     <TextBlock DockPanel.Dock="Right" Text="{Binding ScanText}" Foreground="{DynamicResource Muted}"/>
                     <TextBlock Text="{Binding Status}"/>
                 </DockPanel>
-                <!-- Automatic updates: "Watching D:\Music · Auto-updated 2 min ago: +14 added, −3 removed" -->
+                <!-- Automatic updates: "Watching D:\Music · Updated 2 min ago: 14 added, 3 removed" -->
                 <TextBlock Foreground="{DynamicResource Muted}" FontSize="11.5" Margin="0,2,0,0" TextTrimming="CharacterEllipsis">
                     <Run Text="⟳"/>
                     <Run Text="{Binding WatchStatus, Mode=OneWay}"/>
@@ -183,21 +179,21 @@
                                   Command="{Binding PlacementTarget.DataContext.SendToPhoneCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
                                   CommandParameter="{Binding PlacementTarget.SelectedItems, RelativeSource={RelativeSource AncestorType=ContextMenu}}"/>
                         <MenuItem x:Name="QueueMenuItem" Header="Add to transfer queue" FontWeight="SemiBold"
-                                  ToolTip="Picks these tracks for the next transfer. They come first in the queue on the Transfer page; nothing is sent yet."
+                                  ToolTip="Saves these songs for your next transfer. Nothing is sent yet."
                                   Command="{Binding PlacementTarget.DataContext.AddToQueueCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
                                   CommandParameter="{Binding PlacementTarget.SelectedItems, RelativeSource={RelativeSource AncestorType=ContextMenu}}"/>
                         <Separator/>
-                        <MenuItem Header="Include 5 tracks from this artist in transfers"
+                        <MenuItem Header="Add 5 songs by this artist to the next transfer"
                                   Command="{Binding PlacementTarget.DataContext.AddQuotaCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
                                   CommandParameter="{Binding PlacementTarget.SelectedItem, RelativeSource={RelativeSource AncestorType=ContextMenu}}"/>
                         <MenuItem Header="Show this artist"
                                   Command="{Binding PlacementTarget.DataContext.ShowArtistCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
                                   CommandParameter="{Binding PlacementTarget.SelectedItem, RelativeSource={RelativeSource AncestorType=ContextMenu}}"/>
                         <Separator/>
-                        <MenuItem Header="Hide this genre in the library"
+                        <MenuItem Header="Hide this genre"
                                   Command="{Binding PlacementTarget.DataContext.ExcludeGenreCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
                                   CommandParameter="{Binding PlacementTarget.SelectedItem, RelativeSource={RelativeSource AncestorType=ContextMenu}}"/>
-                        <MenuItem Header="Show only this genre in the library"
+                        <MenuItem Header="Show only this genre"
                                   Command="{Binding PlacementTarget.DataContext.IncludeOnlyGenreCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
                                   CommandParameter="{Binding PlacementTarget.SelectedItem, RelativeSource={RelativeSource AncestorType=ContextMenu}}"/>
                         <Separator/>

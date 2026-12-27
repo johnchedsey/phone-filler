@@ -110,22 +110,22 @@ public partial class App : Application
             case SettingsLoadStatus.RestoredFromBackup:
                 AppLog.Write($"Settings restored from {SettingsStore.BackupPath(file)}: {r.Problem}");
                 MessageBox.Show(
-                    $"Phone Filler's settings file couldn't be used ({r.Problem}), so the copy from the last save was loaded instead." +
+                    $"Phone Filler's settings file couldn't be used ({r.Problem}), so your last saved copy was loaded instead." +
                     (File.Exists(SettingsStore.DamagedCopyPath(file)) ? $"\n\nThe damaged file was kept as {SettingsStore.DamagedCopyPath(file)}." : "") +
-                    "\n\nPlease check the target and protected folders on the Phone page.",
-                    "Phone Filler: settings restored", MessageBoxButton.OK, MessageBoxImage.Information);
+                    "\n\nCheck that your destination and protected folders are right on the Phone page.",
+                    "Settings restored", MessageBoxButton.OK, MessageBoxImage.Information);
                 return r.Settings;
 
             case SettingsLoadStatus.Unreadable:
                 AppLog.Write($"Settings unreadable, no usable backup: {r.Problem}");
                 var kept = File.Exists(SettingsStore.DamagedCopyPath(file))
-                    ? $" (a copy of the damaged file stays in {SettingsStore.DamagedCopyPath(file)})" : "";
+                    ? $" (a copy of the damaged file is kept at {SettingsStore.DamagedCopyPath(file)})" : "";
                 var answer = MessageBox.Show(
-                    $"Phone Filler can't read its settings file:\n\n{file}\n\n{r.Problem}\n\nNo backup could be read either.\n\n" +
-                    "Starting with default settings forgets your library folders, the phone's target folder and its PROTECTED folders, " +
-                    "so you would have to set them again before a Replace.\n\n" +
+                    $"Phone Filler can't read its settings file:\n\n{file}\n\n{r.Problem}\n\nThe backup couldn't be read either.\n\n" +
+                    "If you start with default settings, Phone Filler forgets your library folders, your destination folder and which folders are protected. " +
+                    "Set them again before you use Replace, or it could delete music you meant to keep.\n\n" +
                     $"Yes: start with default settings{kept}.\nNo: quit, so you can fix or restore the file first.",
-                    "Phone Filler: settings can't be read", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No);
+                    "Can't read settings", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No);
                 return answer == MessageBoxResult.Yes ? r.Settings : null;
 
             default:
@@ -158,7 +158,7 @@ public partial class App : Application
         _vm.Settings.TrayHintShown = true;
         _vm.SaveSettings();
         _tray.ShowBalloon("Phone Filler is still running",
-            "It keeps your library up to date in the background. Right-click the tray icon to quit.");
+            "It keeps your library up to date in the background. To exit, right-click the tray icon and choose Quit.");
     }
 
     private void Quit()
@@ -167,7 +167,7 @@ public partial class App : Application
         if (_vm.Transfer.IsRunning)
         {
             ShowMainWindow();
-            var r = MessageBox.Show(_window!, "A transfer is running. Stop it and quit? You can resume it next time.",
+            var r = MessageBox.Show(_window!, "A transfer is running. Stop it and quit? You can resume it later.",
                 "Phone Filler", MessageBoxButton.OKCancel, MessageBoxImage.Question);
             if (r != MessageBoxResult.OK) return;
             _vm.Transfer.CancelCommand.Execute(null);
@@ -218,7 +218,7 @@ public partial class App : Application
         var message = e.Exception.Message;
         Current.Dispatcher.BeginInvoke(() =>
         {
-            try { MessageBox.Show(message, "Phone Filler — unexpected error", MessageBoxButton.OK, MessageBoxImage.Error); }
+            try { MessageBox.Show(message, "Something went wrong", MessageBoxButton.OK, MessageBoxImage.Error); }
             finally
             {
                 if (_errorsWhileShown > 5) AppLog.Write($"The error came back {_errorsWhileShown:N0} times while its message was open.");

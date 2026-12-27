@@ -5,6 +5,7 @@ using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using PhoneFiller.Core;
 using PhoneFiller.Core.Device;
 using PhoneFiller.Core.Settings;
 using QRCoder;
@@ -31,11 +32,11 @@ public sealed class FolderEntry(RemoteEntry entry, string? protectedBy, bool isP
     public bool IsUnlocked => unlockedBy != null;
     public bool IsUnlockedRoot => unlockedBy != null && RemotePath.IsSame(unlockedBy, FullPath);
     public string Icon => IsProtected ? "🔒" : IsUnlocked ? "🔓" : IsDirectory ? "📁" : "♪";
-    public string Badge => isProtectedRoot ? "PROTECTED" : IsUnlockedRoot ? "UNLOCKED" : isTarget ? "TARGET" : "";
-    public string ToolTip => isProtectedRoot ? "Protected folder: Phone Filler never changes anything in it"
+    public string Badge => isProtectedRoot ? "Protected" : IsUnlockedRoot ? "Unlocked" : isTarget ? "Destination" : "";
+    public string ToolTip => isProtectedRoot ? "Protected. Phone Filler never changes anything in this folder."
         : IsProtected ? $"Inside the protected folder {protectedBy}"
-        : IsUnlocked ? "Unlocked: you can change it here. Replace and transfers still leave it alone."
-        : isTarget ? "Target folder: random picks are copied here" : FullPath;
+        : IsUnlocked ? "Unlocked. You can change it here, but transfers and Replace won't touch it."
+        : isTarget ? "Destination folder. Transfers copy songs here." : FullPath;
 }
 
 public partial class DeviceViewModel : ObservableObject
@@ -75,7 +76,7 @@ public partial class DeviceViewModel : ObservableObject
     /// <summary>The right-hand panel (current folders, USB and WiFi setup). Hidden, the folder list gets the whole width.</summary>
     [ObservableProperty, NotifyPropertyChangedFor(nameof(InfoPanelButtonText))] private bool _isInfoPanelVisible;
 
-    public string InfoPanelButtonText => IsInfoPanelVisible ? "Hide info panel ▸" : "◂ Show info panel";
+    public string InfoPanelButtonText => IsInfoPanelVisible ? "Hide setup ▸" : "◂ Show setup";
 
     [RelayCommand]
     private void ToggleInfoPanel()
@@ -124,7 +125,7 @@ public partial class DeviceViewModel : ObservableObject
         }
         catch (Exception ex)
         {
-            if (!Stale()) BrowseStatus = "Cannot open folder: " + ex.Message;
+            if (!Stale()) BrowseStatus = "Couldn't open the folder: " + ex.Message;
         }
         finally
         {
@@ -173,7 +174,7 @@ public partial class DeviceViewModel : ObservableObject
         if (keep != null) SelectedEntry = Entries.FirstOrDefault(e => SamePath(e.FullPath, keep));
         if (selected.Count > 1) SelectionRebuilt?.Invoke(Entries.Where(e => selected.Any(s => SamePath(s, e.FullPath))).ToList());
         var files = _listing.Count(e => !e.IsDirectory);
-        BrowseStatus = $"{_listing.Count - files} folders, {files} files" + Marker(CurrentPath);
+        BrowseStatus = $"{Wording.Count(_listing.Count - files, "folder")}, {Wording.Count(files, "file")}" + Marker(CurrentPath);
     }
 
     /// <summary>The rows to highlight again after the list was rebuilt (binding only restores one).</summary>
@@ -185,14 +186,14 @@ public partial class DeviceViewModel : ObservableObject
         if (SamePath(main.TargetFolder, path))
         {
             var kept = ProtectedPaths.Inside(path, prot);
-            return "   ·   this is the TARGET folder" +
-                   (kept.Count > 0 ? $" (Replace keeps its 🔒 {string.Join(", ", kept.Select(RemotePath.FileName))})" : "");
+            return "   ·   Destination folder" +
+                   (kept.Count > 0 ? $" (Replace keeps 🔒 {string.Join(", ", kept.Select(RemotePath.FileName))})" : "");
         }
-        if (prot.Any(p => SamePath(p, path))) return "   ·   🔒 this is a PROTECTED folder: never changed" +
-            (ProtectedPaths.ContainsUnlocked(path, main.UnlockedFolders) ? ", except what you unlocked 🔓 in it" : "");
+        if (prot.Any(p => SamePath(p, path))) return "   ·   🔒 Protected folder" +
+            (ProtectedPaths.ContainsUnlocked(path, main.UnlockedFolders) ? " with some items unlocked 🔓" : "");
         if (ProtectedPaths.IsProtected(path, prot) && ProtectedPaths.Locking(path, prot, main.UnlockedFolders) == null)
-            return "   ·   🔓 unlocked: you can change what is in it; Replace and transfers leave it alone";
-        if (ProtectedPaths.Covering(path, prot) is { } by) return $"   ·   🔒 inside the protected folder {by}";
+            return "   ·   🔓 Unlocked. You can change what's in it, but transfers and Replace won't touch it.";
+        if (ProtectedPaths.Covering(path, prot) is { } by) return $"   ·   🔒 Inside the protected folder {by}";
         return "";
     }
 
@@ -219,7 +220,7 @@ public partial class DeviceViewModel : ObservableObject
         }
         catch (Exception ex)
         {
-            MessageBox.Show(ex.Message, "Create folder");
+            MessageBox.Show(ex.Message, "New folder");
         }
     }
 
@@ -230,17 +231,17 @@ public partial class DeviceViewModel : ObservableObject
     private void SetTarget()
     {
         var folder = RemotePath.Normalize(ChosenFolder);
-        if (AppSettings.ValidateFolders(folder, main.ProtectedFolders) is { } err) { MessageBox.Show(err, "Target folder"); return; }
+        if (AppSettings.ValidateFolders(folder, main.ProtectedFolders) is { } err) { MessageBox.Show(err, "Destination folder"); return; }
         main.SetFolders(folder, main.ProtectedFolders);
         var kept = ProtectedPaths.Inside(folder, main.ProtectedFolders);
-        BrowseStatus = "Target folder set: " + folder +
-                       (kept.Count > 0 ? $". Replace runs keep the protected {string.Join(", ", kept)}." : "");
+        BrowseStatus = "Destination set to " + folder +
+                       (kept.Count > 0 ? $". Replace will keep {string.Join(", ", kept)}, which you protected." : "");
     }
 
     /// <summary>The protected folder that <see cref="ChosenFolder"/> is, or null when it isn't one itself.</summary>
     private string? ChosenProtectedFolder => main.ProtectedFolders.FirstOrDefault(p => SamePath(p, ChosenFolder));
 
-    public string ProtectButtonText => ChosenProtectedFolder != null ? "Remove Protected Status" : "🔒  Add as PROTECTED folder";
+    public string ProtectButtonText => ChosenProtectedFolder != null ? "Stop protecting" : "🔒  Protect this folder";
 
     /// <summary>The button under the folder list: protects the chosen folder, or stops protecting it if it already is.</summary>
     [RelayCommand]
@@ -256,23 +257,23 @@ public partial class DeviceViewModel : ObservableObject
         var current = main.ProtectedFolders;
         if (folder.Count(c => c == '/') < 3 || folder.Equals(RemotePath.InternalStorage, StringComparison.OrdinalIgnoreCase))
         {
-            MessageBox.Show("Protect a folder (e.g. /storage/emulated/0/Music/Keep), not a whole storage root.", "Protected folder");
+            MessageBox.Show("You can't protect the phone's whole storage. Choose a folder in it, such as /storage/emulated/0/Music/Keep.", "Protected folder");
             return;
         }
         if (ProtectedPaths.Covering(folder, current) is { } by)
         {
             MessageBox.Show(SamePath(by, folder) ? "This folder is already protected." : ProtectedPaths.Locking(folder, current, main.UnlockedFolders) == null
-                    ? "Replace and transfers already leave this folder alone, because it is inside a protected one. To stop changes by hand too, lock it again."
-                    : $"This folder is already protected, because it is inside {by}.",
+                    ? "Transfers and Replace already leave this folder alone because it's inside a protected one. To prevent changes on this page too, lock it."
+                    : $"This folder is already protected because it's inside {by}.",
                 "Protected folder");
             return;
         }
         if (main.TargetFolder != null && RemotePath.IsSameOrInside(main.TargetFolder, folder))
         {
             MessageBox.Show(SamePath(main.TargetFolder, folder)
-                    ? "This is the target folder. Choose a different target first, or protect a folder inside it."
-                    : $"The target folder {main.TargetFolder} is inside this folder, and a target can't be protected.\n\n" +
-                      "Choose a different target first, or protect a folder inside the target instead.",
+                    ? "This is your destination folder, so it can't be protected. Choose a different destination first, or protect a folder inside this one."
+                    : $"Your destination folder, {main.TargetFolder}, is inside this one, so this folder can't be protected.\n\n" +
+                      "Choose a different destination first, or protect a folder inside it instead.",
                 "Protected folder");
             return;
         }
@@ -287,10 +288,10 @@ public partial class DeviceViewModel : ObservableObject
     {
         if (folder == null) return;
         var consequence = main.TargetFolder != null && RemotePath.IsSameOrInside(folder, main.TargetFolder)
-            ? "It is inside the target folder. Without protection, the next Replace run will DELETE it along with the rest of the target folder."
+            ? "It's inside your destination folder, so the next Replace will delete it."
             : "Phone Filler will no longer skip songs that are already in it.";
-        if (MessageBox.Show($"Are you sure you want to remove the protected status from this folder?\n\n{folder}\n\n{consequence}",
-                "Remove protected status", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes)
+        if (MessageBox.Show($"Stop protecting this folder?\n\n{folder}\n\n{consequence}",
+                "Stop protecting", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes)
             return;
         main.SetFolders(main.TargetFolder, main.ProtectedFolders.Where(p => !SamePath(p, folder)).ToList());
         BrowseStatus = "No longer protected: " + folder;
@@ -306,10 +307,10 @@ public partial class DeviceViewModel : ObservableObject
     /// <summary>Everything chosen was unlocked by itself (not through a folder around it), so the button locks them again.</summary>
     private bool WillLock => UnlockChoice.All(IsUnlockedRoot);
 
-    public string UnlockButtonText => WillLock ? "🔒  Lock again" : "🔓  Unlock for changes";
+    public string UnlockButtonText => WillLock ? "🔒  Lock" : "🔓  Unlock";
 
     private string? UnlockBlockedReason =>
-        Serial == null || main.HardwareId == null ? "Connect a phone first."
+        Serial == null || main.HardwareId == null ? "Connect your phone first."
         : IsManaging ? "Working…"
         : WillLock ? null
         : UnlockChoice.Where(p => !IsUnlockedRoot(p))
@@ -318,9 +319,8 @@ public partial class DeviceViewModel : ObservableObject
     public bool CanToggleUnlock => UnlockBlockedReason == null;
 
     public string UnlockToolTip => UnlockBlockedReason ?? (WillLock
-        ? "Stop allowing changes to what you selected"
-        : "Lets you rename, move and delete the selected files, or folders and what is in them, here on the Phone page. The rest of the " +
-          "protected folder stays locked, and Replace and transfers still leave them alone. They stay unlocked until you lock them again.");
+        ? "Prevent changes to these again"
+        : "Lets you rename, move or delete these here. Transfers and Replace still won't touch them. They stay unlocked until you lock them.");
 
     [RelayCommand(CanExecute = nameof(CanToggleUnlock))]
     private void ToggleUnlock()
@@ -331,22 +331,22 @@ public partial class DeviceViewModel : ObservableObject
         if (WillLock)
         {
             main.SetUnlocked(hw, main.UnlockedFolders.Where(u => !chosen.Any(c => RemotePath.IsSame(u, c))).ToList());
-            BrowseStatus = $"🔒 Locked again: {names}";
+            BrowseStatus = $"🔒 Locked {names}";
         }
         else
         {
             main.SetUnlocked(hw, ProtectedPaths.Unlock(main.UnlockedFolders, chosen));
-            BrowseStatus = $"🔓 Unlocked: {names}. You can now rename, move or delete {(chosen.Count == 1 ? "it" : "them")}; Replace and transfers still leave {(chosen.Count == 1 ? "it" : "them")} alone.";
+            BrowseStatus = $"🔓 Unlocked {names}. You can now rename, move or delete {(chosen.Count == 1 ? "it" : "them")} here.";
         }
     }
 
-    /// <summary>The ✕ in the "Current folders" list.</summary>
+    /// <summary>The ✕ in the "Your folders" list.</summary>
     [RelayCommand]
     private void LockAgain(string? folder)
     {
         if (folder == null || IsManaging || main.HardwareId is not { } hw) return;
         main.SetUnlocked(hw, main.UnlockedFolders.Where(u => !RemotePath.IsSame(u, folder)).ToList());
-        BrowseStatus = "🔒 Locked again: " + folder;
+        BrowseStatus = "🔒 Locked " + folder;
     }
 
     // ------------------------------------------------------------------ WiFi (Android 11+ Wireless debugging)
@@ -370,11 +370,11 @@ public partial class DeviceViewModel : ObservableObject
     {
         get
         {
-            if (main.SelectedDevice is { IsReady: true, IsWifi: true } d) return $"✓ Connected over WiFi: {d.Model}";
+            if (main.SelectedDevice is { IsReady: true, IsWifi: true } d) return $"✓ Connected over Wi-Fi: {d.Model}";
             var names = main.Settings.PairedPhones.Select(p => p.Name ?? "your phone").Distinct().ToList();
             return names.Count > 0
-                ? $"Set up for WiFi: {string.Join(", ", names)}. It reconnects by itself whenever Wireless debugging is on and the phone is on this WiFi network."
-                : "Not set up yet. The phone and this PC need to be on the same WiFi network.";
+                ? $"Set up for Wi-Fi: {string.Join(", ", names)}. Your phone connects automatically when it's on this network and Wireless debugging is on."
+                : "Not set up yet. The phone and this PC need to be on the same Wi-Fi network.";
         }
     }
 
@@ -405,7 +405,7 @@ public partial class DeviceViewModel : ObservableObject
     private WifiSetup? Setup()
     {
         if (main.Cli is { } cli) return new WifiSetup(cli);
-        SetWifiStatus("adb isn't available yet. Open Settings → Android tools and click Download platform-tools.", error: true);
+        SetWifiStatus("Phone Filler needs a small tool from Google to connect. Download it in Settings.", error: true);
         return null;
     }
 
@@ -444,7 +444,7 @@ public partial class DeviceViewModel : ObservableObject
         catch (OperationCanceledException) when (cts == _qrCts)
         {
             IsQrPairing = false;
-            if (!_qrCancelledByUser) SetWifiStatus("The QR code expired after 3 minutes without being scanned. Click \"Show pairing QR code\" to try again.", error: true);
+            if (!_qrCancelledByUser) SetWifiStatus("The QR code expired. Click \"Show pairing QR code\" to try again.", error: true);
         }
         catch (Exception ex) when (cts == _qrCts)
         {
@@ -501,7 +501,7 @@ public partial class DeviceViewModel : ObservableObject
         {
             if (connected.Address != null) { main.Settings.LastWifiAddress = connected.Address; main.SaveSettings(); }
             await main.PollDevicesAsync();
-            SetWifiStatus("✓ Paired and connected. From now on the phone reconnects by itself whenever Wireless debugging is on.");
+            SetWifiStatus("✓ Paired and connected. From now on, your phone connects automatically when Wireless debugging is on.");
         }
         else SetWifiStatus(connected.Message, error: true);
         OnPropertyChanged(nameof(WifiSummary));
@@ -518,7 +518,7 @@ public partial class DeviceViewModel : ObservableObject
         {
             foreach (var svc in await cli.MdnsServicesAsync()) Discovered.Add(svc);
             SetWifiStatus(Discovered.Count == 0
-                ? "No phones found. Check Wireless debugging is on and the phone is on the same WiFi as this PC."
+                ? "No phones found. Check that Wireless debugging is on and that the phone is on the same Wi-Fi network as this PC."
                 : $"Found {Discovered.Count}. Double-click one to use its address.", error: Discovered.Count == 0);
         }
         catch (Exception ex) { SetWifiStatus(ex.Message, error: true); }
@@ -554,7 +554,7 @@ public partial class DeviceViewModel : ObservableObject
         if (main.Cli is not { } cli || main.SelectedDevice is not { IsWifi: true } d) return;
         main.AutoReconnectPaused = true; // don't reconnect straight away; cleared when a phone connects again
         await cli.DisconnectAsync(d.Serial);
-        SetWifiStatus("Disconnected. Phone Filler won't reconnect by itself until a phone is connected again.");
+        SetWifiStatus("Disconnected. Phone Filler won't reconnect automatically until you connect a phone again.");
         await main.PollDevicesAsync();
     }
 
@@ -577,11 +577,11 @@ public partial class DeviceViewModel : ObservableObject
             ConnectAddress = r.Address ?? ConnectAddress;
             main.SaveSettings();
             await main.PollDevicesAsync();
-            SetWifiStatus($"✓ {usb.Model} is connected over WiFi ({r.Address}). You can unplug the cable. " +
-                          "This lasts until the phone restarts; after that, plug it in and click this again.");
+            SetWifiStatus($"✓ {usb.Model} is connected over Wi-Fi ({r.Address}). You can unplug the cable. " +
+                          "This lasts until the phone restarts. After that, plug it in and switch again.");
             OnPropertyChanged(nameof(WifiSummary));
         }
-        catch (Exception ex) { SetWifiStatus("Couldn't switch to WiFi: " + ex.Message, error: true); }
+        catch (Exception ex) { SetWifiStatus("Couldn't switch to Wi-Fi: " + ex.Message, error: true); }
         finally { IsWifiBusy = false; }
     }
 }

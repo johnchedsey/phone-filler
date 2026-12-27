@@ -79,7 +79,7 @@ public sealed class AdbClient(string host = "127.0.0.1", int port = 5037) : IDev
         if (Clean(await ShellAsync(serial, "getprop ro.boot.serialno", ct)) is { } boot) return boot;
         if (Clean(await ShellAsync(serial, "settings get secure android_id", ct)) is { } androidId) return androidId;
         if (!IsNetworkSerial(serial)) return serial; // a USB serial is the phone's own serial number
-        throw new DeviceException("Could not read the phone's serial number. Try again in a moment.");
+        throw new DeviceException("Couldn't identify the phone. Try again in a moment.");
     }
 
     // ------------------------------------------------------------------ shell based
@@ -165,7 +165,7 @@ public sealed class AdbClient(string host = "127.0.0.1", int port = 5037) : IDev
         var df = (await ShellAsync(serial, $"df -k {q}", ct)).Split('\n', StringSplitOptions.RemoveEmptyEntries);
         var cols = df.Length > 1 ? df[^1].Split(' ', StringSplitOptions.RemoveEmptyEntries) : [];
         if (cols.Length >= 4 && long.TryParse(cols[3], out var kb)) return kb * 1024;
-        throw new DeviceException("Could not read free space on device: " + output);
+        throw new DeviceException("Couldn't read the phone's free space: " + output);
     }
 
     public Task MakeDirectoryAsync(string serial, string path, CancellationToken ct = default) =>
@@ -181,7 +181,7 @@ public sealed class AdbClient(string host = "127.0.0.1", int port = 5037) : IDev
         var (rc, body) = await ShellWithExitCodeAsync(serial, $"if [ -e {t} ]; then echo {ExistsMarker}; false; else mv {f} {t}; fi", ct);
         if (rc == "0") return;
         if (body.Contains(ExistsMarker, StringComparison.Ordinal)) throw new DestinationExistsException(RemotePath.Normalize(to));
-        throw new DeviceException($"Could not rename {from} ({rc}): {body}");
+        throw new DeviceException($"Couldn't rename {from} ({rc}): {body}");
     }
 
     public Task DeleteAsync(string serial, string path, CancellationToken ct = default) =>
@@ -216,7 +216,7 @@ public sealed class AdbClient(string host = "127.0.0.1", int port = 5037) : IDev
         await using var _ = s.ConfigureAwait(false);
 
         var spec = Encoding.UTF8.GetBytes(RemotePath.Normalize(remotePath) + ",33188"); // 0100644 regular file
-        if (spec.Length > 1024) throw new DeviceException("Remote path too long: " + remotePath);
+        if (spec.Length > 1024) throw new DeviceException("The path on the phone is too long: " + remotePath);
         await WriteSyncHeaderAsync(s, "SEND", spec.Length, ct).ConfigureAwait(false);
         await s.WriteAsync(spec, ct).ConfigureAwait(false);
 
@@ -243,7 +243,7 @@ public sealed class AdbClient(string host = "127.0.0.1", int port = 5037) : IDev
             var len = BinaryPrimitives.ReadInt32LittleEndian(resp.AsSpan(4));
             var msg = new byte[len];
             await s.ReadExactlyAsync(msg, ct);
-            throw new DeviceException("Push failed: " + Encoding.UTF8.GetString(msg));
+            throw new DeviceException("Couldn't copy the song: " + Encoding.UTF8.GetString(msg));
         }
         if (id != "OKAY") throw new DeviceException("Unexpected push response: " + id);
         await WriteSyncHeaderAsync(s, "QUIT", 0, ct);
@@ -283,7 +283,7 @@ public sealed class AdbClient(string host = "127.0.0.1", int port = 5037) : IDev
         catch (SocketException ex)
         {
             socket.Dispose();
-            throw new DeviceException("adb server is not running (is adb installed?)", ex);
+            throw new DeviceException("The phone connection tool (adb) isn't running. Try Restart adb in Settings.", ex);
         }
         return new NetworkStream(socket, ownsSocket: true);
     }

@@ -15,7 +15,7 @@ public sealed record ManageResult(
 }
 
 /// <summary>Another Phone Filler transfer or change is writing to this phone.</summary>
-public sealed class PhoneBusyException() : DeviceException("Another Phone Filler transfer is writing to this phone. Try again when it has finished.");
+public sealed class PhoneBusyException() : DeviceException("Phone Filler is already sending music to this phone. Try again when that's finished.");
 
 /// <summary>
 /// Renames, moves and permanently deletes files and folders on one phone, only strictly inside its target folder and never
@@ -43,10 +43,10 @@ public sealed class PhoneFileManager(
     public static string? BlockedReason(
         string path, string? target, IReadOnlyCollection<string> protectedFolders, IReadOnlyCollection<string>? unlockedFolders = null)
     {
-        if (string.IsNullOrWhiteSpace(target)) return "Set a target folder first: only files and folders inside it can be changed.";
+        if (string.IsNullOrWhiteSpace(target)) return "Choose a destination folder first. You can only change what's inside it.";
         if (string.IsNullOrWhiteSpace(path) || RemotePath.HasDotSegment(path)) return "This isn't a valid phone path.";
-        if (RemotePath.IsSame(path, target)) return "This is the target folder itself. Only what is inside it can be changed.";
-        if (!RemotePath.IsSameOrInside(path, target)) return $"Only files and folders inside the target folder ({target}) can be changed.";
+        if (RemotePath.IsSame(path, target)) return "This is your destination folder. You can only change what's inside it.";
+        if (!RemotePath.IsSameOrInside(path, target)) return $"You can only change what's inside your destination folder ({target}).";
         if (ProtectedPaths.Locking(path, protectedFolders, unlockedFolders) is { } by)
             return RemotePath.IsSame(by, path) ? $"🔒 {RemotePath.FileName(path)} is protected." : $"🔒 {RemotePath.FileName(path)} is inside the protected folder {by}.";
         if (ProtectedPaths.ContainsProtected(path, protectedFolders)) return $"🔒 {RemotePath.FileName(path)} contains a protected folder.";
@@ -62,12 +62,12 @@ public sealed class PhoneFileManager(
     {
         if (string.IsNullOrWhiteSpace(path) || RemotePath.HasDotSegment(path)) return "This isn't a valid phone path.";
         var name = RemotePath.FileName(path);
-        if (ProtectedPaths.Covering(path, protectedFolders) == null) return $"{name} isn't inside a protected folder, so there is nothing to unlock.";
+        if (ProtectedPaths.Covering(path, protectedFolders) == null) return $"{name} isn't inside a protected folder, so there's nothing to unlock.";
         if (ProtectedPaths.UnlockedBy(path, unlockedFolders) is { } u && ProtectedPaths.Locking(path, protectedFolders, unlockedFolders) == null)
-            return RemotePath.IsSame(u, path) ? $"{name} is already unlocked." : $"{name} is already unlocked, because it is inside {u}.";
+            return RemotePath.IsSame(u, path) ? $"{name} is already unlocked." : $"{name} is already unlocked because it's inside {u}.";
         // As if it were unlocked: whatever still blocks it can't be solved by unlocking.
         if (ProtectedPaths.Locking(path, protectedFolders, [path]) != null)
-            return $"{name} is a protected folder itself. Unlock what is inside it, or remove its protected status.";
+            return $"{name} is a protected folder. Unlock something inside it, or stop protecting it.";
         return BlockedReason(path, target, protectedFolders, [path]);
     }
 
@@ -77,14 +77,14 @@ public sealed class PhoneFileManager(
         IReadOnlyCollection<string>? unlockedFolders = null)
     {
         if (string.IsNullOrWhiteSpace(target) || RemotePath.HasDotSegment(destination) || !RemotePath.IsSameOrInside(destination, target))
-            return "Items can only be moved to the target folder or a folder inside it.";
+            return "You can only move things to your destination folder or a folder inside it.";
         if (ProtectedPaths.Locking(destination, protectedFolders, unlockedFolders) is { } by)
             return ProtectedPaths.ContainsUnlocked(destination, unlockedFolders)
-                ? $"🔒 {RemotePath.FileName(destination)} is protected. Only folders you unlocked inside it can take files."
+                ? $"🔒 {RemotePath.FileName(destination)} is protected. You can only move things into folders you've unlocked inside it."
                 : $"🔒 {by} is protected.";
         if (paths.FirstOrDefault(p => RemotePath.IsSameOrInside(destination, p)) is { } self)
             return $"{RemotePath.FileName(self)} can't be moved into itself.";
-        if (paths.Count > 0 && paths.All(p => RemotePath.IsSame(RemotePath.Parent(p), destination))) return "The items are already in this folder.";
+        if (paths.Count > 0 && paths.All(p => RemotePath.IsSame(RemotePath.Parent(p), destination))) return "They're already in this folder.";
         return null;
     }
 
@@ -99,7 +99,7 @@ public sealed class PhoneFileManager(
     public static string? NameProblem(string? name)
     {
         var n = RemotePath.Compose((name ?? "").Trim());
-        if (n.Length == 0) return "Type a name.";
+        if (n.Length == 0) return "Enter a name.";
         if (RemotePath.SanitizeSegment(n, "") == n) return null;
         return n.Any(c => c < 32 || "\\/:*?\"<>|".Contains(c)) ? "A name can't contain \\ / : * ? \" < > |"
             : n.EndsWith('.') ? "A name can't end with a dot."
@@ -189,7 +189,7 @@ public sealed class PhoneFileManager(
             catch (Exception back)
             {
                 if (!atTemp && back is not NoAnswerException && await IsThereAsync(from)) throw ex; // it never moved
-                throw new DeviceException($"The rename stopped halfway. {(atTemp ? "Look" : "If it is gone, look")} for it under the name \"{RemotePath.FileName(temp)}\". {ex.Message}", ex);
+                throw new DeviceException($"Renaming stopped partway. {(atTemp ? "Look" : "If it's gone, look")} for it under the name \"{RemotePath.FileName(temp)}\". {ex.Message}", ex);
             }
             throw;
         }
@@ -215,7 +215,7 @@ public sealed class PhoneFileManager(
                 await step(paths[i]);
                 done.Add(paths[i]);
             }
-            catch (DestinationExistsException) { failed.Add((paths[i], "Something with this name is already there.")); }
+            catch (DestinationExistsException) { failed.Add((paths[i], "Something with that name is already there.")); }
             catch (ProtectedPathException ex) { failed.Add((paths[i], ex.Message)); }
             catch (Exception ex) when (ex is DeviceException or IOException)
             {

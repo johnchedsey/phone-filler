@@ -27,9 +27,9 @@ public static class ShellOutput
         var idx = text.LastIndexOf(RcMarker, StringComparison.Ordinal);
         var rc = idx < 0 ? "" : text[(idx + RcMarker.Length)..].Trim();
         if (idx < 0 || (idx > 0 && text[idx - 1] != '\n') || rc.Length == 0 || !rc.All(char.IsAsciiDigit))
-            throw new DeviceException($"The phone's listing of {what} was cut off (was the connection lost?)");
+            throw new DeviceException($"The phone stopped responding while listing {what}. Check the connection.");
         if (rc != "0")
-            throw new DeviceException($"Could not list {what} on the phone (exit code {rc})");
+            throw new DeviceException($"Couldn't list {what} on the phone (exit code {rc}).");
         return text[..idx];
     }
 }

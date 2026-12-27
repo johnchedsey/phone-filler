@@ -71,7 +71,7 @@ public sealed class TransferEngine(IDeviceClient device, TransferJournal journal
             await Timed(c => device.MakeDirectoryAsync(serial, target, c), RequestTimeout, "creating " + target, ct);
             return;
         }
-        foreach (var k in keep) Log?.Invoke($"Keeping protected folder {k}");
+        foreach (var k in keep) Log?.Invoke($"Keeping the protected folder {k}");
         await ClearKeepingAsync(serial, target, keep, ct);
     }
 
@@ -97,7 +97,7 @@ public sealed class TransferEngine(IDeviceClient device, TransferJournal journal
 
         DeviceLease? lease = null;
         if (leaseDir != null && (lease = DeviceLease.TryAcquire(leaseDir, job.DeviceId)) == null)
-            return Refuse("Another Phone Filler transfer is already sending to this phone. Try again when it has finished.");
+            return Refuse("Phone Filler is already sending music to this phone. Try again when that's finished.");
         using var _ = lease;
 
         // The job's own phone, not just whichever phone is connected: its folders and protected set belong to it.
@@ -105,10 +105,10 @@ public sealed class TransferEngine(IDeviceClient device, TransferJournal journal
         {
             var hw = await Timed(c => device.GetHardwareIdAsync(serial, c), RequestTimeout, "reading the phone's serial number", ct);
             if (!string.Equals(hw, job.DeviceId, StringComparison.Ordinal))
-                return Refuse("This transfer was made for a different phone than the one connected now.");
+                return Refuse("This transfer is for a different phone. Connect that phone to continue.");
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested) { return Refuse("Cancelled."); }
-        catch (Exception ex) { return Refuse("Could not identify the phone: " + ex.Message); }
+        catch (Exception ex) { return Refuse("Couldn't identify the phone: " + ex.Message); }
 
         Serial = serial;
         var connection = new ConnectionPicker(device, job.DeviceId, serial, m => Log?.Invoke(m)) { LookInterval = ConnectionLookInterval };
@@ -118,7 +118,7 @@ public sealed class TransferEngine(IDeviceClient device, TransferJournal journal
         {
             if (job.ClearTargetPending)
             {
-                Log?.Invoke($"Clearing target folder {job.TargetRoot} …");
+                Log?.Invoke($"Clearing the destination folder {job.TargetRoot}…");
                 await ClearTargetAsync(serial, job.TargetRoot, ct);
                 journal.MarkTargetCleared(jobId);
             }
@@ -166,9 +166,9 @@ public sealed class TransferEngine(IDeviceClient device, TransferJournal journal
                 var local = new FileInfo(item.LocalPath);
                 if (!local.Exists)
                 {
-                    journal.SetItemStatus(item.Id, ItemStatus.Failed, "Missing on PC");
+                    journal.SetItemStatus(item.Id, ItemStatus.Failed, "No longer on this PC");
                     failed++;
-                    Log?.Invoke($"Skipped (missing on PC): {item.LocalPath}");
+                    Log?.Invoke($"Skipped, because it's no longer on this PC: {item.LocalPath}");
                     continue;
                 }
 
@@ -224,7 +224,7 @@ public sealed class TransferEngine(IDeviceClient device, TransferJournal journal
                         if (!await IsConnectedAsync(serial))
                         {
                             if (attempt >= MaxAttempts || !await connection.FailOverAsync(ct))
-                                throw new DeviceDisconnectedException($"Phone disconnected during {name}", ex);
+                                throw new DeviceDisconnectedException($"The phone was disconnected while sending {name}", ex);
                             UseConnection();
                             await Task.Delay(TimeSpan.FromSeconds(1), ct); // let the phone drop the half-finished push first
                             continue;
@@ -232,18 +232,18 @@ public sealed class TransferEngine(IDeviceClient device, TransferJournal journal
                         if (ex is not (ProtectedPathException or DestinationExistsException) && await IsPhoneFullAsync(serial, item, ex))
                         {
                             // Every later file would fail too. Stop here: this file and the rest stay pending for a resume.
-                            Log?.Invoke($"The phone is full: {name} didn't fit.");
+                            Log?.Invoke($"The phone is full, so {name} didn't fit.");
                             throw new PhoneFullException(ex);
                         }
                         if (ex is ProtectedPathException or DestinationExistsException || attempt >= MaxAttempts)
                         {
                             journal.SetItemStatus(item.Id, ItemStatus.Failed, ex.Message);
                             failed++;
-                            Log?.Invoke($"Failed: {name}: {ex.Message}");
+                            Log?.Invoke($"Couldn't send {name}: {ex.Message}");
                             await TryDeleteAsync(serial, item.RemotePath + PartialSuffix); // don't leave half files behind
                             break;
                         }
-                        Log?.Invoke($"Retry {attempt}/{MaxAttempts - 1}: {name}: {ex.Message}");
+                        Log?.Invoke($"Trying {name} again ({attempt} of {MaxAttempts - 1}): {ex.Message}");
                         await Task.Delay(TimeSpan.FromSeconds(attempt), ct);
                         local.Refresh();
                         UseCurrentSize(); // it may have been edited during the push
@@ -254,17 +254,17 @@ public sealed class TransferEngine(IDeviceClient device, TransferJournal journal
             Report(null, 0, 0, force: true);
             journal.SetJobStatus(jobId, JobStatus.Completed);
             return new TransferOutcome(JobStatus.Completed, done, failed,
-                failed == 0 ? $"Transferred {done} files." : $"Transferred {done} files, {failed} failed (see log).");
+                failed == 0 ? $"Sent {Wording.Count(done, "song")}." : $"Sent {Wording.Count(done, "song")}, but {failed:N0} failed. See the log for details.");
         }
         catch (OperationCanceledException)
         {
             journal.SetJobStatus(jobId, JobStatus.Interrupted);
-            return new TransferOutcome(JobStatus.Interrupted, done, failed, "Cancelled; the transfer can be resumed.");
+            return new TransferOutcome(JobStatus.Interrupted, done, failed, "Transfer stopped.");
         }
         catch (Exception ex)
         {
             journal.SetJobStatus(jobId, JobStatus.Interrupted);
-            return new TransferOutcome(JobStatus.Interrupted, done, failed, $"{ex.Message} — the transfer can be resumed.");
+            return new TransferOutcome(JobStatus.Interrupted, done, failed, ex.Message.TrimEnd('.') + ".");
         }
     }
 
@@ -286,7 +286,7 @@ public sealed class TransferEngine(IDeviceClient device, TransferJournal journal
             }
             catch (Exception ex) when (!ct.IsCancellationRequested)
             {
-                Log?.Invoke("Couldn't look for half-copied files on the phone: " + ex.Message);
+                Log?.Invoke("Couldn't check the phone for partly copied songs: " + ex.Message);
             }
         }
         journal.DeleteJob(jobId);
@@ -330,13 +330,13 @@ public sealed class TransferEngine(IDeviceClient device, TransferJournal journal
 
             var size = await device.GetFileSizeAsync(serial, partial, wct);
             if (size != item.Size)
-                throw new IOException($"Size mismatch after push ({size} vs {item.Size})");
+                throw new IOException($"The song didn't copy completely ({size} of {item.Size} bytes).");
             Alive();
             await device.MoveAsync(serial, partial, item.RemotePath, wct);
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested && watchdog.IsCancellationRequested)
         {
-            throw new TimeoutException($"No progress for {StallTimeout.TotalSeconds:0} s");
+            throw new TimeoutException($"No progress for {StallTimeout.TotalSeconds:0} seconds.");
         }
     }
 
@@ -378,7 +378,7 @@ public sealed class TransferEngine(IDeviceClient device, TransferJournal journal
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)
         {
-            throw new TimeoutException($"The phone didn't answer within {limit.TotalSeconds:0} s ({what})");
+            throw new TimeoutException($"The phone didn't answer within {limit.TotalSeconds:0} seconds ({what}).");
         }
     }
 
@@ -407,6 +407,6 @@ public sealed class TransferEngine(IDeviceClient device, TransferJournal journal
 }
 
 public sealed class PhoneFullException(Exception inner)
-    : DeviceException("The phone is full. Free up some space on it first", inner);
+    : DeviceException("The phone is full. Free up some space on it first.", inner);
 
 public sealed class DeviceDisconnectedException(string message, Exception inner) : DeviceException(message, inner);

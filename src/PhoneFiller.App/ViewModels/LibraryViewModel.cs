@@ -11,6 +11,7 @@ namespace PhoneFiller.App.ViewModels;
 
 public sealed record ArtistFacet(string Name, int Albums, int Tracks)
 {
+    public string Counts => $"{Wording.Count(Albums, "album")} · {Wording.Count(Tracks, "song")}";
     public override string ToString() => Name;
 }
 
@@ -36,7 +37,7 @@ public partial class LibraryViewModel : ObservableObject
         _debounce = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(250) };
         _debounce.Tick += (_, _) => { _debounce.Stop(); Refresh(); };
         Genres = new GenreFilterList(
-            "Click to cycle: ✓ show only · ✕ hide · blank = no filter. Only changes this view; transfers have their own filter on the Transfer page.",
+            "Click once to show only that genre (✓), or twice to hide it (✕). This doesn't affect transfers.",
             () => (main.Settings.LibraryIncludeGenres, main.Settings.LibraryExcludeGenres),
             (include, exclude) =>
             {
@@ -134,10 +135,10 @@ public partial class LibraryViewModel : ObservableObject
         var age = DateTime.Now - _lastAutoAt;
         var when = age.TotalMinutes < 1 ? "just now" : age.TotalHours < 1 ? $"{(int)age.TotalMinutes} min ago" : age.TotalDays < 1 ? $"{(int)age.TotalHours} h ago" : _lastAutoAt.ToString("g");
         var parts = new List<string>();
-        if (r.Added > 0) parts.Add($"+{r.Added:N0} added");
+        if (r.Added > 0) parts.Add($"{r.Added:N0} added");
         if (r.Updated > 0) parts.Add($"{r.Updated:N0} changed");
-        if (r.Removed > 0) parts.Add($"−{r.Removed:N0} removed");
-        AutoUpdateText = $"·  Auto-updated {when}: {string.Join(", ", parts)}";
+        if (r.Removed > 0) parts.Add($"{r.Removed:N0} removed");
+        AutoUpdateText = $"·  Updated {when}: {string.Join(", ", parts)}";
     }
 
     /// <summary>Progress of any full scan (catch-up, periodic, manual); null when it ends.</summary>
@@ -154,7 +155,7 @@ public partial class LibraryViewModel : ObservableObject
             return;
         }
         ScanPercent = p.Total > 0 ? 100.0 * p.Done / p.Total : 0;
-        ScanText = p.Total > 0 ? $"{p.Phase}: {p.Done:N0} / {p.Total:N0}" : $"{p.Phase}: {p.Done:N0} files";
+        ScanText = p.Total > 0 ? $"{p.Phase}: {p.Done:N0} of {p.Total:N0}" : $"{p.Phase}: {Wording.Count(p.Done, "file")}";
         _scanTextIsProgress = true;
     }
 
@@ -270,8 +271,8 @@ public partial class LibraryViewModel : ObservableObject
         Rows = view;
 
         Status = tracks.Count == 0
-            ? "Library is empty — add your music folders in Settings, then click Rescan."
-            : $"{sorted.Count:N0} of {tracks.Count:N0} tracks   ·   {Fmt.Bytes(bytes)}   ·   {Fmt.LongDuration(TimeSpan.FromMilliseconds(ms))}";
+            ? "Your library is empty. Add your music folders in Settings to get started."
+            : $"{sorted.Count:N0} of {Wording.Count(tracks.Count, "song")}   ·   {Fmt.Bytes(bytes)}   ·   {Fmt.LongDuration(TimeSpan.FromMilliseconds(ms))}";
     }
 
     private static IEnumerable<Track> ApplySortKeys(IEnumerable<Track> q, IReadOnlyList<SortKey> keys)
@@ -322,7 +323,7 @@ public partial class LibraryViewModel : ObservableObject
     {
         if (t == null) return;
         _main.AddQuota(t.Artist.Length > 0 ? t.Artist : t.EffectiveAlbumArtist);
-        _main.Transfer.Notify($"Including 5 tracks from {t.Artist} (edit the number on the Transfer page).");
+        _main.Transfer.Notify($"Added {t.Artist} to the artist list. You can change the number of songs on the Transfer page.");
     }
 
     /// <summary>Right-click → Send to phone: the selected tracks go to the target folder (Add only, duplicates skipped).</summary>
@@ -384,7 +385,7 @@ public partial class LibraryViewModel : ObservableObject
         if (IsScanning) { _main.LibraryService.CancelFullScan(); return; }
         if (_main.Settings.LibraryRoots.Count == 0)
         {
-            MessageBox.Show("Add at least one music folder in Settings first.", "Phone Filler");
+            MessageBox.Show("Add a music folder in Settings first.", "Phone Filler");
             _main.SelectedTab = 3;
             return;
         }
@@ -395,16 +396,20 @@ public partial class LibraryViewModel : ObservableObject
             var r = await _main.LibraryService.RescanAllAsync(null, _scanCts.Token);
             if (r == null)
             {
-                ScanText = "Scan stopped (progress so far is saved).";
+                ScanText = "Scan stopped. What was found so far is saved.";
                 await _main.ReloadLibraryAsync();
                 return;
             }
-            ScanText = $"Scanned {r.FilesSeen:N0} files in {r.Elapsed.TotalSeconds:0}s: {r.Added:N0} new, {r.Updated:N0} changed, {r.Removed:N0} removed" +
-                       (r.Failed > 0 ? $", {r.Failed:N0} without readable tags" : "");
+            var parts = new List<string>();
+            if (r.Added > 0) parts.Add($"{r.Added:N0} added");
+            if (r.Updated > 0) parts.Add($"{r.Updated:N0} changed");
+            if (r.Removed > 0) parts.Add($"{r.Removed:N0} removed");
+            ScanText = (parts.Count == 0 ? "Your library is up to date." : $"Library updated: {string.Join(", ", parts)}.") +
+                       (r.Failed > 0 ? $" Couldn't read tags in {Wording.Count(r.Failed, "file")}." : "");
         }
         catch (Exception ex)
         {
-            ScanText = "Scan failed: " + ex.Message;
+            ScanText = "Couldn't scan the library: " + ex.Message;
         }
     }
 }

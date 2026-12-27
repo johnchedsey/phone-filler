@@ -125,7 +125,7 @@ public sealed class ConnectionPickerTests : IDisposable
         Assert.Equal(Wifi, phone.PushSerials[^1]);
         Assert.Equal(4, phone.Files.Count);
         Assert.All(phone.Files, f => Assert.Equal(10_000, f.Value));
-        Assert.Contains(_log, l => l.Contains("Carrying on over WiFi"));
+        Assert.Contains(_log, l => l.Contains("Carrying on over Wi-Fi"));
     }
 
     [Fact]

@@ -11,8 +11,8 @@
             <TextBlock Text="Genres" FontWeight="SemiBold" VerticalAlignment="Center"/>
         </DockPanel>
         <TextBlock DockPanel.Dock="Top" Style="{StaticResource Hint}" Text="{Binding Hint}" Margin="0,0,0,4"/>
-        <TextBox DockPanel.Dock="Top" Text="{Binding Search, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,0,4" ToolTip="Filter genre list" AutomationProperties.Name="Filter genres"/>
-        <ListBox ItemsSource="{Binding View}" PreviewKeyDown="Genres_PreviewKeyDown" ToolTip="Space or a click changes a genre" BorderThickness="0" HorizontalContentAlignment="Stretch"
+        <TextBox DockPanel.Dock="Top" Text="{Binding Search, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,0,4" ToolTip="Search genres" AutomationProperties.Name="Search genres"/>
+        <ListBox ItemsSource="{Binding View}" PreviewKeyDown="Genres_PreviewKeyDown" ToolTip="Click a genre or press Space to change it" BorderThickness="0" HorizontalContentAlignment="Stretch"
                  VirtualizingPanel.IsVirtualizing="True" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
             <ListBox.ItemContainerStyle>
                 <Style TargetType="ListBoxItem" BasedOn="{StaticResource {x:Type ListBoxItem}}">

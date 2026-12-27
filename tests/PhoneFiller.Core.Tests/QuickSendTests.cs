@@ -52,7 +52,7 @@ public sealed class QuickSendTests : IDisposable
 
         Assert.Equal(2, plan.Skipped.Count);
         Assert.Contains(plan.Skipped, s => s.Path.EndsWith("01 - One.mp3") && s.Reason.Contains("protected"));
-        Assert.Contains(plan.Skipped, s => s.Path.EndsWith("02 - Two.mp3") && s.Reason.Contains("target"));
+        Assert.Contains(plan.Skipped, s => s.Path.EndsWith("02 - Two.mp3") && s.Reason.Contains("destination"));
         Assert.Equal(2, plan.Items.Count);
         Assert.Equal($"{Target}/Band/Record/03 - Three (2).mp3", plan.Items[0].RemotePath);
         Assert.Equal($"{Target}/Band/Record/04 - Four.mp3", plan.Items[1].RemotePath);

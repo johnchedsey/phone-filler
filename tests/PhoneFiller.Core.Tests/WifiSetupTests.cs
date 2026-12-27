@@ -59,7 +59,7 @@ public class WifiSetupTests
     [Theory]
     [InlineData("Successfully paired to 192.168.1.23:37199 [guid=adb-1A2B3C4D-x7Yz9Q]", true, "Paired")]
     [InlineData("Failed: Wrong password or connection was dropped.", false, "changes each time")]
-    [InlineData("Failed: Unable to start pairing client.", false, "same WiFi")]
+    [InlineData("Failed: Unable to start pairing client.", false, "same Wi-Fi")]
     [InlineData("timed out", false, "didn't answer")]
     public void Explains_pair_results(string output, bool ok, string expected)
     {
@@ -74,7 +74,7 @@ public class WifiSetupTests
     [InlineData("already connected to 192.168.1.23:41235", true, "Connected")]
     [InlineData("failed to authenticate to 192.168.1.23:41235", false, "isn't paired")]
     [InlineData("cannot connect to 192.168.1.23:41235: No connection could be made because the target machine actively refused it. (10061)", false, "port changes")]
-    [InlineData("cannot connect to 192.168.1.23:41235: A connection attempt failed because the connected party did not properly respond after a period of time (10060)", false, "same WiFi")]
+    [InlineData("cannot connect to 192.168.1.23:41235: A connection attempt failed because the connected party did not properly respond after a period of time (10060)", false, "same Wi-Fi")]
     public void Explains_connect_results(string output, bool ok, string expected)
     {
         var r = AdbOutput.ParseConnect(output, "192.168.1.23:41235");
@@ -200,7 +200,7 @@ public class WifiSetupTests
     {
         var r = await new WifiSetup(new FakeAdbCli(), Fast).SwitchUsbToWifiAsync(new FakeDeviceClient(), "USB123", null, CancellationToken.None);
         Assert.False(r.Ok);
-        Assert.Contains("doesn't seem to be on WiFi", r.Message);
+        Assert.Contains("doesn't seem to be on Wi-Fi", r.Message);
     }
 
     [Fact]

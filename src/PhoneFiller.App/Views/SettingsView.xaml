@@ -12,7 +12,7 @@
                     <TextBlock Text="Appearance" Style="{StaticResource SectionHeader}" Margin="0,0,0,6"/>
                     <StackPanel Orientation="Horizontal">
                         <RadioButton GroupName="Theme" Content="Match Windows" IsChecked="{Binding IsSystemTheme}" Margin="0,0,18,0"
-                                     ToolTip="Follows the app mode in Windows Settings → Personalization → Colors"/>
+                                     ToolTip="Uses the app mode from Windows Settings → Personalization → Colors"/>
                         <RadioButton GroupName="Theme" Content="Light" IsChecked="{Binding IsLightTheme}" Margin="0,0,18,0"/>
                         <RadioButton GroupName="Theme" Content="Dark" IsChecked="{Binding IsDarkTheme}"/>
                     </StackPanel>
@@ -30,28 +30,27 @@
                     </StackPanel>
                     <TextBlock Text="File types" Style="{StaticResource SectionHeader}"/>
                     <TextBox AutomationProperties.Name="File types" Text="{Binding Extensions, UpdateSourceTrigger=LostFocus}"/>
-                    <TextBlock Style="{StaticResource Hint}" Text="Comma separated. The library is rescanned automatically after a change." Margin="0,2,0,0"/>
+                    <TextBlock Style="{StaticResource Hint}" Text="Separate types with commas. Your library is rescanned when you change this." Margin="0,2,0,0"/>
                     <TextBlock Text="Keeping the library up to date" Style="{StaticResource SectionHeader}"/>
                     <CheckBox Content="Watch library folders for changes" IsChecked="{Binding WatchLibrary}"/>
                     <CheckBox Content="Start with Windows (in the tray)" IsChecked="{Binding StartWithWindows}" Margin="0,6,0,0"/>
                     <TextBlock Style="{StaticResource Hint}" TextWrapping="Wrap" Margin="0,4,0,0">
-                        Added, changed and deleted tracks are picked up a few seconds after they land, with no need to click Scan.
-                        Closing the window keeps Phone Filler running in the tray so it can keep watching; use Quit on the tray icon to exit.
-                        A full check also runs at startup, after the PC wakes up, and every 6 hours.
+                        New, changed and deleted songs usually show up within seconds. Closing the window keeps Phone Filler running in the tray.
+                        To exit, right-click its icon and choose Quit.
                     </TextBlock>
                 </StackPanel>
             </Border>
 
             <Border Style="{StaticResource Card}">
                 <StackPanel>
-                    <TextBlock Text="Android tools (adb)" Style="{StaticResource SectionHeader}" Margin="0,0,0,6"/>
+                    <TextBlock Text="Phone connection tool (adb)" Style="{StaticResource SectionHeader}" Margin="0,0,0,6"/>
                     <TextBlock Text="{Binding AdbStatus}" TextWrapping="Wrap" Margin="0,0,0,6"/>
                     <DockPanel Margin="0,0,0,6" KeyboardNavigation.TabNavigation="Local">
                         <Button DockPanel.Dock="Right" Content="Browse…" Command="{Binding BrowseAdbCommand}" Margin="6,0,0,0"/>
-                        <TextBox TabIndex="1" AutomationProperties.Name="Path to adb" Text="{Binding AdbPath, UpdateSourceTrigger=LostFocus}" ToolTip="Leave empty to auto-detect"/>
+                        <TextBox TabIndex="1" AutomationProperties.Name="Path to adb" Text="{Binding AdbPath, UpdateSourceTrigger=LostFocus}" ToolTip="Leave blank to find it automatically"/>
                     </DockPanel>
                     <StackPanel Orientation="Horizontal">
-                        <Button Content="Download platform-tools from Google" Command="{Binding DownloadAdbCommand}"/>
+                        <Button Content="Download from Google" Command="{Binding DownloadAdbCommand}"/>
                         <Button Content="Restart adb" Command="{Binding RestartAdbCommand}"/>
                         <ProgressBar Width="160" Height="8" Value="{Binding DownloadPercent}" Maximum="100" VerticalAlignment="Center"
                                      Visibility="{Binding IsDownloading, Converter={StaticResource BoolToVis}}"/>
@@ -63,11 +62,11 @@
                 <StackPanel>
                     <TextBlock Text="Transfers" Style="{StaticResource SectionHeader}" Margin="0,0,0,6"/>
                     <StackPanel Orientation="Horizontal">
-                        <TextBlock Text="Always leave free on the phone:" VerticalAlignment="Center" Margin="0,0,6,0"/>
-                        <TextBox AutomationProperties.Name="Gigabytes to leave free on the phone" Text="{Binding ReserveGb, UpdateSourceTrigger=LostFocus}" Width="60"/>
-                        <TextBlock Text=" GB" VerticalAlignment="Center"/>
+                        <TextBlock Text="Keep at least" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                        <TextBox AutomationProperties.Name="Gigabytes to keep free on the phone" Text="{Binding ReserveGb, UpdateSourceTrigger=LostFocus}" Width="60"/>
+                        <TextBlock Text=" GB free on the phone" VerticalAlignment="Center"/>
                     </StackPanel>
-                    <CheckBox Content="Ask the phone to scan for new music when a transfer finishes" IsChecked="{Binding MediaScan}" Margin="0,8,0,0"/>
+                    <CheckBox Content="Ask the phone to look for new music after each transfer" IsChecked="{Binding MediaScan}" Margin="0,8,0,0"/>
                 </StackPanel>
             </Border>
 
@@ -80,15 +79,15 @@
                         <Button Content="Remove" Command="{Binding RemoveFromExplorerCommand}"/>
                     </StackPanel>
                     <TextBlock Style="{StaticResource Hint}">
-                        Sends the chosen tracks or album folders straight to the phone's target folder, skipping anything already on the phone.
-                        On Windows 11 the entries are under "Show more options" (or hold Shift while right-clicking).
-                        Click Add again after changing file types or moving the app.
+                        Send songs or album folders to your phone straight from File Explorer. Anything already on the phone is skipped.
+                        On Windows 11, look under "Show more options", or hold Shift while you right-click.
+                        If you change the file types or move the app, click Add again.
                     </TextBlock>
                 </StackPanel>
             </Border>
 
             <TextBlock Style="{StaticResource Hint}" Margin="4,0">
-                <Run Text="Data folder (library index, settings, transfer journal):"/>
+                <Run Text="Phone Filler keeps its data in:"/>
                 <Run Text="{Binding DataDir, Mode=OneWay}" FontFamily="Consolas"/>
             </TextBlock>
             <TextBlock Style="{StaticResource Hint}" Margin="4,4,4,0" Text="{Binding VersionText, Mode=OneWay}"/>

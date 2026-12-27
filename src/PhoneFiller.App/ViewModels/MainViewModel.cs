@@ -17,9 +17,12 @@ public partial class QuotaItem : ObservableObject
     public const int MaxCount = 9999;
 
     [ObservableProperty] private string _artist = "";
-    [ObservableProperty] private int _count = 5;
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(CountLabel))] private int _count = 5;
 
     partial void OnCountChanged(int value) => Count = Math.Clamp(value, 1, MaxCount);
+
+    /// <summary>What follows the number: "[5] songs from Queen".</summary>
+    public string CountLabel => Count == 1 ? "song from" : "songs from";
 
     [RelayCommand] private void More() => Count++;
     [RelayCommand] private void Fewer() => Count--;
@@ -49,7 +52,7 @@ public partial class MainViewModel : ObservableObject
     [ObservableProperty, NotifyPropertyChangedFor(nameof(FreeText))] private bool _deviceReady;
     [ObservableProperty, NotifyPropertyChangedFor(nameof(FreeText))] private long _freeBytes;
 
-    public string FreeText => DeviceReady ? $"phone free: {Fmt.Bytes(FreeBytes)}" : "no phone connected";
+    public string FreeText => DeviceReady ? $"{Fmt.Bytes(FreeBytes)} free on phone" : "no phone connected";
     [ObservableProperty] private string? _targetFolder;
     /// <summary>Protected folders of the current phone. Replaced, never mutated, so the device guard can read it from any thread.</summary>
     [ObservableProperty, NotifyPropertyChangedFor(nameof(HasProtectedFolders))]
@@ -230,7 +233,7 @@ public partial class MainViewModel : ObservableObject
         if (path == null)
         {
             Cli = null;
-            DeviceStatus = "adb not found — open Settings to download it";
+            DeviceStatus = "Phone Filler needs a small tool from Google to connect. Download it in Settings.";
             return;
         }
         Cli = new AdbCli(path);
@@ -241,7 +244,7 @@ public partial class MainViewModel : ObservableObject
         }
         catch (Exception ex)
         {
-            DeviceStatus = "adb failed to start: " + ex.Message;
+            DeviceStatus = "Couldn't start the phone connection tool (adb): " + ex.Message;
         }
         await PollDevicesAsync();
     }
@@ -364,7 +367,7 @@ public partial class MainViewModel : ObservableObject
             catch (Exception ex)
             {
                 if (Stale()) return;
-                DeviceStatus = "Phone error: " + ex.Message;
+                DeviceStatus = "Couldn't read the phone: " + ex.Message;
                 return;
             }
         }
@@ -387,10 +390,10 @@ public partial class MainViewModel : ObservableObject
     {
         DeviceStatus = SelectedDevice switch
         {
-            null => Cli == null ? DeviceStatus : "No phone connected — plug in via USB (USB debugging on) or connect over WiFi",
-            { State: "unauthorized" } => "Phone is asking to allow USB debugging — tap \"Allow\" on the phone",
+            null => Cli == null ? DeviceStatus : "No phone connected. Plug it in with USB debugging on, or connect over Wi-Fi.",
+            { State: "unauthorized" } => "Tap Allow on your phone to connect it to this PC.",
             { IsReady: false } d => $"{d.Model}: {d.State}",
-            var d => $"{d.Model} · {(d.IsWifi ? "WiFi" : "USB")} · {Fmt.Bytes(FreeBytes)} free",
+            var d => $"{d.Model} · {(d.IsWifi ? "Wi-Fi" : "USB")} · {Fmt.Bytes(FreeBytes)} free",
         };
     }
 
@@ -426,8 +429,7 @@ public partial class MainViewModel : ObservableObject
         if (HardwareId == null || Transfer.IsRunning || DeviceLease.IsHeld(AppPaths.LocksDir, HardwareId)) { ResumeJob = null; return; }
         ResumeJob = Journal.GetUnfinishedJobs(HardwareId).FirstOrDefault();
         if (ResumeJob is { } j)
-            ResumeText = $"Unfinished transfer from {j.Created.ToLocalTime():g}: {j.DoneItems:N0} of {j.TotalItems:N0} files " +
-                         $"({Fmt.Bytes(j.DoneBytes)} of {Fmt.Bytes(j.TotalBytes)}) to {j.TargetRoot}";
+            ResumeText = $"Your transfer from {j.Created.ToLocalTime():g} didn't finish. {j.DoneItems:N0} of {Wording.Count(j.TotalItems, "song")} {(j.TotalItems == 1 ? "was" : "were")} sent.";
     }
 
     [RelayCommand]
@@ -441,12 +443,12 @@ public partial class MainViewModel : ObservableObject
             var protectedFolders = ProtectedFor(job.DeviceId);
             if (AppSettings.ValidateFolders(job.TargetRoot, protectedFolders) is { } err)
             {
-                MessageBox.Show($"This transfer can't be resumed: {err}\n\nDiscard it and start a new one.", "Resume transfer");
+                MessageBox.Show($"This transfer can't be resumed. {err}\n\nDiscard it and start a new one.", "Resume transfer");
                 return;
             }
-            if (MessageBox.Show("This transfer stopped before the target folder was completely cleared.\n\n" +
+            if (MessageBox.Show("This transfer stopped before the destination folder was fully cleared.\n\n" +
                                 TransferViewModel.ReplaceWarning(job.TargetRoot, protectedFolders, job.TotalItems - job.DoneItems),
-                    "Resume: replace target folder", MessageBoxButton.OKCancel, MessageBoxImage.Warning) != MessageBoxResult.OK)
+                    "Replace what's on your phone?", MessageBoxButton.OKCancel, MessageBoxImage.Warning) != MessageBoxResult.OK)
                 return;
         }
         ResumeJob = null;
@@ -458,7 +460,7 @@ public partial class MainViewModel : ObservableObject
     private async Task DiscardTransferAsync()
     {
         if (ResumeJob is not { } job) return;
-        if (MessageBox.Show("Forget this unfinished transfer? Files already copied stay on the phone.", "Discard transfer",
+        if (MessageBox.Show("Discard this transfer? Songs already copied will stay on your phone, but you won't be able to resume it.", "Discard transfer",
                 MessageBoxButton.OKCancel, MessageBoxImage.Question) != MessageBoxResult.OK) return;
         ResumeJob = null;
         await Transfer.DiscardAsync(job);

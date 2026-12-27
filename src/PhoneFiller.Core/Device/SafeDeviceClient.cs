@@ -24,16 +24,16 @@ public sealed class SafeDeviceClient(
     private static void GuardShape(string path)
     {
         if (string.IsNullOrWhiteSpace(path))
-            throw new ProtectedPathException("Refusing an empty phone path");
+            throw new ProtectedPathException("No phone folder or file was given.");
         if (RemotePath.HasDotSegment(path))
-            throw new ProtectedPathException($"Refusing a phone path with '.' or '..' in it: {path}");
+            throw new ProtectedPathException($"This isn't a valid phone path: {path}");
     }
 
     private void GuardWrite(string path)
     {
         GuardShape(path);
         if (Locking(path) is { } p)
-            throw new ProtectedPathException($"Refusing to modify protected folder '{p}': {path}");
+            throw new ProtectedPathException($"{p} is protected, so nothing in it was changed.");
     }
 
     /// <summary>Rules for anything that disappears from its place: deleted, or moved away.</summary>
@@ -41,11 +41,11 @@ public sealed class SafeDeviceClient(
     {
         GuardShape(path);
         if (Locking(path) is { } p)
-            throw new ProtectedPathException($"Refusing to {verb} '{path}': it is inside the protected folder '{p}'");
+            throw new ProtectedPathException($"Can't {verb} {path}, because {p} is protected.");
         if (ProtectedPaths.Inside(path, protectedFolders()) is [var inner1, ..])
-            throw new ProtectedPathException($"Refusing to {verb} '{path}': it contains the protected folder '{inner1}'");
+            throw new ProtectedPathException($"Can't {verb} {path}, because it contains the protected folder {inner1}.");
         if (RemotePath.IsStorageRoot(path)) // "/", "/storage", "/storage/emulated/0", "/storage/emulated/10", an SD card…
-            throw new ProtectedPathException($"Refusing to {verb} the top-level path '{path}'");
+            throw new ProtectedPathException($"Can't {verb} {path}, because it's the top level of the phone's storage.");
     }
 
     public Task<IReadOnlyList<DeviceInfo>> ListDevicesAsync(CancellationToken ct = default) => inner.ListDevicesAsync(ct);

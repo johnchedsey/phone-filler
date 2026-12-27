@@ -105,8 +105,8 @@ public static class SelectionEngine
         {
             if (!picked.Add(t.Path)) continue;
             if (r.Protected.Contains(t)) skippedPicks.Add(new SkippedPick(t, "already in a protected folder", OnPhone: true));
-            else if (r.ExistingTarget?.Contains(t) ?? false) skippedPicks.Add(new SkippedPick(t, "already in the target folder", OnPhone: true));
-            else if (t.Size > space - total) skippedPicks.Add(new SkippedPick(t, "doesn't fit in the phone's free space", OnPhone: false));
+            else if (r.ExistingTarget?.Contains(t) ?? false) skippedPicks.Add(new SkippedPick(t, "already in the destination folder", OnPhone: true));
+            else if (t.Size > space - total) skippedPicks.Add(new SkippedPick(t, "won't fit in the phone's free space", OnPhone: false));
             else
             {
                 chosen.Add((t, TrackSource.Picked, null));
@@ -114,10 +114,10 @@ public static class SelectionEngine
             }
         }
         var noFit = skippedPicks.Count(p => !p.OnPhone);
-        if (noFit > 0) warnings.Add($"{noFit:N0} picked track(s) don't fit in the phone's free space and won't be sent.");
+        if (noFit > 0) warnings.Add($"{Wording.Count(noFit, "picked song")} won't fit in the phone's free space, so {(noFit == 1 ? "it" : "they")} won't be sent.");
         // The picks used up the size limit: they all stay, but nothing is added after them.
         var filledByPicks = chosen.Count > 0 && total >= cap;
-        if (filledByPicks) warnings.Add("Your picked tracks reach the size limit, so no artist or random tracks were added.");
+        if (filledByPicks) warnings.Add("The songs you picked reach the size limit, so no artist or random songs were added.");
 
         // 1. Drop tracks already on the phone (protected folder always; target folder in Add mode). Tracks are taken in
         //    path order, not database order (which shifts as scans delete and insert rows), so a seed picks the same
@@ -193,16 +193,16 @@ public static class SelectionEngine
             }
             if (got < q.Count)
                 warnings.Add(pool.Length == 0 && got == 0
-                    ? $"No eligible tracks for artist '{q.Artist}' (check genre filter / already on phone)."
-                    : $"Only {got} of {q.Count} tracks for '{q.Artist}' fit or were available.");
+                    ? $"No songs to add for {q.Artist}. They may already be on your phone or be filtered out by genre."
+                    : $"Could only add {got} of {q.Count} songs by {q.Artist}.");
         }
 
         var noneOfLength = eligibleTracks == 0 && units.Count > 0; // the other filters did leave some
         if (r.Draw == DrawParts.All && !filledByPicks && !length.IsEmpty)
         {
             var unknown = units.Sum(u => u.Tracks.Count(t => t.DurationMs <= 0));
-            if (unknown > 0) warnings.Add($"{unknown:N0} track(s) of unknown length were left out of the random part.");
-            if (noneOfLength) warnings.Add("No tracks are within the song length range, so no random tracks were added.");
+            if (unknown > 0) warnings.Add($"{Wording.Count(unknown, "song")} of unknown length {(unknown == 1 ? "was" : "were")} left out of the random songs.");
+            if (noneOfLength) warnings.Add("No songs are within the song length range, so no random songs were added.");
         }
 
         // 4. Random fill up to the cap. An album that an artist track was taken from offers the rest of its tracks.
@@ -212,7 +212,7 @@ public static class SelectionEngine
             units = units.Select(u => new Unit(u.Tracks.Where(t => !taken.Contains(t.Path)).ToList())).Where(u => u.Tracks.Count > 0).ToList();
         }
         if (r.Draw != DrawParts.All) KeepPart(TrackSource.Random);
-        if (dropped > 0) warnings.Add($"{dropped:N0} artist or random track(s) were taken out of the queue to stay within the size limit.");
+        if (dropped > 0) warnings.Add($"{Wording.Count(dropped, "artist or random song")} {(dropped == 1 ? "was" : "were")} taken out of the queue to stay within the size limit.");
         var rest = r.Draw == DrawParts.All ? units.Where(u => !u.Taken && u.Tracks.All(length.Passes)).ToArray() : [];
         rng.Shuffle(rest);
         int skipStreak = 0;
@@ -228,7 +228,7 @@ public static class SelectionEngine
         var used = new HashSet<string>(r.ExistingTarget?.Paths ?? [], StringComparer.OrdinalIgnoreCase);
         var items = chosen.Select(c => new PlannedItem(c.Track, BuildRemotePath(r.TargetRoot, c.Track, used, r.Protected.Roots), c.Source, c.ForArtist)).ToList();
 
-        if (items.Count == 0 && r.Draw == DrawParts.All && !noneOfLength) warnings.Add(eligibleTracks == 0 ? "No tracks match the current filters." : "Nothing fits under the size cap.");
+        if (items.Count == 0 && r.Draw == DrawParts.All && !noneOfLength) warnings.Add(eligibleTracks == 0 ? "No songs match your filters." : "Nothing fits within the size limit.");
 
         return new SelectionPlan
         {

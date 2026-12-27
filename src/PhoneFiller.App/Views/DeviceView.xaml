@@ -18,7 +18,7 @@
             <DockPanel KeyboardNavigation.TabNavigation="Local">
                 <DockPanel DockPanel.Dock="Top" Margin="0,0,0,6" KeyboardNavigation.TabNavigation="Local" KeyboardNavigation.TabIndex="1">
                     <Button DockPanel.Dock="Right" Content="{Binding InfoPanelButtonText}" Command="{Binding ToggleInfoPanelCommand}" Margin="6,0,0,0"
-                            ToolTip="Show or hide the panel with the current folders and the USB and WiFi setup"/>
+                            ToolTip="Show or hide your chosen folders and the USB and Wi-Fi setup"/>
                     <TextBlock Text="Folders on the phone" Style="{StaticResource SectionHeader}" Margin="0" VerticalAlignment="Center"/>
                 </DockPanel>
                 <ItemsControl KeyboardNavigation.TabNavigation="Local" TabIndex="2" DockPanel.Dock="Top" ItemsSource="{Binding Roots}" Margin="0,0,0,6">
@@ -48,15 +48,15 @@
                         <Button Content="Delete…" Command="{Binding DeleteEntriesCommand}" Foreground="{DynamicResource Bad}" Margin="0,0,6,6"/>
                     </WrapPanel>
                     <WrapPanel IsEnabled="{Binding CanSetFolder}">
-                        <Button Content="Set as TARGET folder" Style="{StaticResource PrimaryButton}" Command="{Binding SetTargetCommand}" Margin="0,0,6,6"/>
+                        <Button Content="Set as destination" Style="{StaticResource PrimaryButton}" Command="{Binding SetTargetCommand}" Margin="0,0,6,6"/>
                         <Button Content="{Binding ProtectButtonText}" Command="{Binding ToggleProtectedCommand}" Margin="0,0,6,6"
-                                ToolTip="Phone Filler never changes a protected folder, and skips songs that are already in it. You can protect several."/>
+                                ToolTip="Phone Filler never changes a protected folder, and won't send songs that are already in it. You can protect more than one."/>
                     </WrapPanel>
                     <WrapPanel>
                         <Button Content="{Binding UnlockButtonText}" Command="{Binding ToggleUnlockCommand}" Margin="0,0,6,6"
                                 ToolTip="{Binding UnlockToolTip}" ToolTipService.ShowOnDisabled="True" AutomationProperties.HelpText="{Binding UnlockToolTip}"/>
                     </WrapPanel>
-                    <TextBlock Style="{StaticResource Hint}" Text="Uses the selected sub-folder, or the folder you are in if nothing is selected. Double-click or Enter opens a folder, Backspace goes up."/>
+                    <TextBlock Style="{StaticResource Hint}" Text="Applies to the selected folder, or to this one if nothing is selected."/>
                     <DockPanel Margin="0,8,0,0" KeyboardNavigation.TabNavigation="Local">
                         <Button DockPanel.Dock="Right" Content="New folder here" Command="{Binding CreateFolderCommand}" Margin="6,0,0,0"/>
                         <TextBox TabIndex="1" AutomationProperties.Name="Name of the new folder" Text="{Binding NewFolderName, UpdateSourceTrigger=PropertyChanged}"/>
@@ -167,11 +167,11 @@
             <StackPanel>
                 <Border Style="{StaticResource Card}">
                     <StackPanel>
-                        <TextBlock Text="Current folders" Style="{StaticResource SectionHeader}" Margin="0,0,0,4"/>
-                        <TextBlock Text="Target" Foreground="{DynamicResource Muted}"/>
-                        <TextBlock Text="{Binding Main.TargetFolder, TargetNullValue='— not set —'}" FontFamily="Consolas" TextWrapping="Wrap" Margin="0,0,0,6"/>
-                        <TextBlock Text="🔒 Protected (never changed; their songs are skipped)" Foreground="{DynamicResource Muted}"/>
-                        <TextBlock Text="— none —" FontFamily="Consolas"
+                        <TextBlock Text="Your folders" Style="{StaticResource SectionHeader}" Margin="0,0,0,4"/>
+                        <TextBlock Text="Destination" Foreground="{DynamicResource Muted}"/>
+                        <TextBlock Text="{Binding Main.TargetFolder, TargetNullValue='Not set'}" FontFamily="Consolas" TextWrapping="Wrap" Margin="0,0,0,6"/>
+                        <TextBlock Text="🔒 Protected" Foreground="{DynamicResource Muted}"/>
+                        <TextBlock Text="None" FontFamily="Consolas"
                                    Visibility="{Binding Main.HasProtectedFolders, Converter={StaticResource InvBoolToVis}}"/>
                         <ItemsControl ItemsSource="{Binding Main.ProtectedFolders}">
                             <ItemsControl.ItemTemplate>
@@ -188,14 +188,14 @@
                             </ItemsControl.ItemTemplate>
                         </ItemsControl>
                         <StackPanel Margin="0,6,0,0" Visibility="{Binding Main.HasUnlockedFolders, Converter={StaticResource BoolToVis}}">
-                            <TextBlock Text="🔓 Unlocked inside a protected folder (you can change them here; Replace and transfers still can't)"
+                            <TextBlock Text="🔓 Unlocked (only you can change these, on this page)"
                                        Foreground="{DynamicResource Muted}" TextWrapping="Wrap"/>
                             <ItemsControl ItemsSource="{Binding Main.UnlockedFolders}">
                                 <ItemsControl.ItemTemplate>
                                     <DataTemplate>
                                         <DockPanel Margin="0,1">
                                             <Button DockPanel.Dock="Right" Content="✕" Padding="6,0" Margin="6,0,0,0" VerticalAlignment="Top"
-                                                    ToolTip="Lock this again" AutomationProperties.Name="{Binding StringFormat='Lock {0} again'}"
+                                                    ToolTip="Lock" AutomationProperties.Name="{Binding StringFormat='Lock {0}'}"
                                                     Command="{Binding DataContext.LockAgainCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
                                                     CommandParameter="{Binding}"/>
                                             <TextBlock Text="🔓" Foreground="{DynamicResource Muted}" Width="20"/>
@@ -206,37 +206,37 @@
                             </ItemsControl>
                         </StackPanel>
                         <TextBlock Style="{StaticResource Hint}" FontSize="12" TextWrapping="Wrap" Margin="0,4,0,0"
-                                   Text="A protected folder may sit inside the target: Replace runs empty the target but keep it."/>
+                                   Text="Replace never deletes a protected folder, even one inside your destination."/>
                     </StackPanel>
                 </Border>
 
                 <Border Style="{StaticResource Card}">
                     <StackPanel>
-                        <TextBlock Text="USB setup (once)" Style="{StaticResource SectionHeader}" Margin="0,0,0,4"/>
+                        <TextBlock Text="Set up USB (one time)" Style="{StaticResource SectionHeader}" Margin="0,0,0,4"/>
                         <TextBlock Style="{StaticResource Hint}" FontSize="12">
                             1. On the phone: Settings → About phone → tap <Bold>Build number</Bold> 7 times.<LineBreak/>
                             2. Settings → System → Developer options → turn on <Bold>USB debugging</Bold>.<LineBreak/>
-                            3. Plug in the cable and tap <Bold>Allow</Bold> on the phone (tick "Always allow").
+                            3. Plug in the cable and tap <Bold>Allow</Bold> on the phone. Tick "Always allow" so it doesn't ask again.
                         </TextBlock>
                     </StackPanel>
                 </Border>
 
                 <Border Style="{StaticResource Card}">
                     <StackPanel>
-                        <TextBlock Text="WiFi" Style="{StaticResource SectionHeader}" Margin="0,0,0,4"/>
+                        <TextBlock Text="Wi-Fi" Style="{StaticResource SectionHeader}" Margin="0,0,0,4"/>
                         <TextBlock Text="{Binding WifiSummary}" TextWrapping="Wrap" Margin="0,0,0,10"/>
 
                         <!-- Step 1 -->
                         <TextBlock Style="{StaticResource StepTitle}" Text="1   Turn on Wireless debugging on the phone"/>
                         <Expander Header="How?" Margin="18,2,0,10">
                             <TextBlock Style="{StaticResource Hint}" FontSize="12" Margin="0,4,0,0" TextWrapping="Wrap">
-                                Needs Android 11 or later, on the same WiFi network as this PC.<LineBreak/><LineBreak/>
+                                You need Android 11 or later, and the phone must be on the same Wi-Fi network as this PC.<LineBreak/><LineBreak/>
                                 • First time only: Settings → About phone → tap <Bold>Build number</Bold> 7 times to unlock Developer options.<LineBreak/>
                                 • Settings → System → <Bold>Developer options</Bold> → <Bold>Wireless debugging</Bold> → turn it on, and allow it on this network.
-                                On some phones Developer options sits directly in Settings.<LineBreak/>
-                                • Tip: Developer options → <Bold>Quick settings developer tiles</Bold> → Wireless debugging adds a tile, so turning it on later is one tap.<LineBreak/>
-                                • Android turns Wireless debugging off when the phone leaves this WiFi network. Turn it back on when you're home;
-                                Phone Filler reconnects by itself.
+                                On some phones, Developer options is directly in Settings.<LineBreak/>
+                                • Tip: Developer options → <Bold>Quick settings developer tiles</Bold> → Wireless debugging lets you turn it on with one tap.<LineBreak/>
+                                • Android turns Wireless debugging off when the phone leaves this Wi-Fi network. Turn it back on when you're home,
+                                and Phone Filler will reconnect.
                             </TextBlock>
                         </Expander>
 
@@ -257,8 +257,8 @@
                                 </TextBlock>
                                 <Border Background="{DynamicResource NoteBg}" BorderBrush="{DynamicResource NoteBorder}" BorderThickness="1" CornerRadius="4" Padding="8,5" Margin="0,0,0,8">
                                     <TextBlock TextWrapping="Wrap" FontSize="12" Foreground="{DynamicResource NoteText}">
-                                        ⚠ Don't use the Camera app, Google Lens or the Quick Settings QR scanner. They read this as a WiFi
-                                        network and report a wrong WiFi password.
+                                        ⚠ Don't use the Camera app, Google Lens or the Quick Settings QR scanner. They mistake this code for a
+                                        Wi-Fi network and say the password is wrong.
                                     </TextBlock>
                                 </Border>
                                 <Border BorderBrush="{DynamicResource Border}" BorderThickness="1" HorizontalAlignment="Left" Background="#FFFFFF" Padding="4">
@@ -272,7 +272,7 @@
                             <Expander Header="Pair with a 6-digit code instead" Margin="0,8,0,0">
                                 <StackPanel Margin="0,4,0,0">
                                     <TextBlock Style="{StaticResource Hint}" FontSize="12" TextWrapping="Wrap" Margin="0,0,0,6">
-                                        On the phone, tap <Bold>Pair device with pairing code</Bold> and type the code here. Phone Filler finds the phone's address itself.
+                                        On the phone, tap <Bold>Pair device with pairing code</Bold> and type the code here.
                                     </TextBlock>
                                     <StackPanel Orientation="Horizontal">
                                         <TextBox Text="{Binding PairCode, UpdateSourceTrigger=PropertyChanged}" Width="110" FontSize="15" FontFamily="Consolas"
@@ -280,7 +280,7 @@
                                         <Button Content="Pair" Command="{Binding PairWithCodeCommand}" Margin="0"/>
                                     </StackPanel>
                                     <TextBlock Style="{StaticResource Hint}" FontSize="12" Margin="0,8,0,2"
-                                               Text="Only if it can't find the phone: the IP address &amp; port shown under the code"/>
+                                               Text="If the phone isn't found, enter the IP address and port shown under the code:"/>
                                     <TextBox Text="{Binding PairAddress, UpdateSourceTrigger=PropertyChanged}" ToolTip="e.g. 192.168.1.23:37199"/>
                                 </StackPanel>
                             </Expander>
@@ -290,14 +290,14 @@
                         <TextBlock Style="{StaticResource StepTitle}" Text="3   Connect"/>
                         <StackPanel Margin="18,4,0,0">
                             <TextBlock Style="{StaticResource Hint}" FontSize="12" TextWrapping="Wrap">
-                                Automatic: right after pairing, and from then on whenever the phone is on this WiFi with Wireless debugging on.
+                                Your phone connects automatically when it's on this network and Wireless debugging is on.
                             </TextBlock>
-                            <Button Content="Disconnect WiFi" Command="{Binding DisconnectWifiCommand}" HorizontalAlignment="Left" Margin="0,6,0,0"
+                            <Button Content="Disconnect Wi-Fi" Command="{Binding DisconnectWifiCommand}" HorizontalAlignment="Left" Margin="0,6,0,0"
                                     Visibility="{Binding IsWifiConnected, Converter={StaticResource BoolToVis}}"/>
                             <Expander Header="Connect manually" Margin="0,8,0,0">
                                 <StackPanel Margin="0,4,0,0">
                                     <TextBlock Style="{StaticResource Hint}" FontSize="12" TextWrapping="Wrap" Margin="0,0,0,6">
-                                        For a phone that is already paired: the IP address &amp; port at the top of its Wireless debugging screen.
+                                        If your phone is already paired, enter the IP address and port at the top of its Wireless debugging screen.
                                     </TextBlock>
                                     <DockPanel>
                                         <Button DockPanel.Dock="Right" Content="Connect" Command="{Binding ConnectCommand}" Margin="6,0,0,0"/>
@@ -305,7 +305,7 @@
                                     </DockPanel>
                                     <Button Content="Find phones on this network" Command="{Binding DiscoverCommand}" HorizontalAlignment="Left" Margin="0,6,0,6"/>
                                     <ListBox ItemsSource="{Binding Discovered}" DisplayMemberPath="Display" MaxHeight="100" x:Name="DiscoveredList"
-                                             MouseDoubleClick="Discovered_DoubleClick" PreviewKeyDown="Discovered_PreviewKeyDown" ToolTip="Double-click or press Enter to fill in the address"/>
+                                             MouseDoubleClick="Discovered_DoubleClick" PreviewKeyDown="Discovered_PreviewKeyDown" ToolTip="Double-click or press Enter to use this address"/>
                                 </StackPanel>
                             </Expander>
                         </StackPanel>
@@ -331,16 +331,16 @@
 
                 <Border Style="{StaticResource Card}">
                     <StackPanel>
-                        <TextBlock Text="Plugged in by USB? Switch to WiFi" Style="{StaticResource SectionHeader}" Margin="0,0,0,4"/>
+                        <TextBlock Text="Switch from USB to Wi-Fi" Style="{StaticResource SectionHeader}" Margin="0,0,0,4"/>
                         <TextBlock Style="{StaticResource Hint}" FontSize="12" TextWrapping="Wrap" Margin="0,0,0,8">
-                            One click moves the connected phone to WiFi, without pairing and on any Android version, so you can unplug the cable.
-                            It lasts until the phone restarts. The phone must be on the same WiFi as this PC.
+                            Connect over Wi-Fi without pairing, then unplug the cable. This works on any Android version and lasts until the
+                            phone restarts. The phone must be on the same Wi-Fi network as this PC.
                         </TextBlock>
                         <TextBlock Style="{StaticResource Hint}" FontSize="12" TextWrapping="Wrap" Margin="0,0,0,8">
-                            Until then the phone accepts debugging connections on port 5555, without encryption (only from PCs you
-                            allowed on it). Use this on your own WiFi only. On Android 11 or later, pairing with the QR code is safer.
+                            Until it restarts, the phone accepts unencrypted connections on port 5555 from PCs you've allowed. Only do this on
+                            your own Wi-Fi. On Android 11 or later, pairing with the QR code is safer.
                         </TextBlock>
-                        <Button Content="Switch this phone to WiFi" Command="{Binding SwitchToWifiCommand}" HorizontalAlignment="Left"
+                        <Button Content="Switch this phone to Wi-Fi" Command="{Binding SwitchToWifiCommand}" HorizontalAlignment="Left"
                                 IsEnabled="{Binding CanSwitchToWifi}"/>
                     </StackPanel>
                 </Border>

@@ -26,7 +26,7 @@ public sealed class AdbCli(string adbPath) : IAdbCli
             CreateNoWindow = true,
         };
         foreach (var a in args) psi.ArgumentList.Add(a); // quoted by .NET: an address or code with a space stays one argument
-        using var p = Process.Start(psi) ?? throw new DeviceException("Could not start " + AdbPath);
+        using var p = Process.Start(psi) ?? throw new DeviceException("Couldn't start " + AdbPath);
         using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
         cts.CancelAfter(timeout ?? TimeSpan.FromSeconds(30));
         var stdout = p.StandardOutput.ReadToEndAsync(cts.Token);

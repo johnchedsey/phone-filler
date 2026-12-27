@@ -142,7 +142,7 @@ public sealed class UnlockedFoldersTests : IDisposable
     public async Task Unlocking_does_not_reach_outside_the_target()
     {
         await Assert.ThrowsAsync<ProtectedPathException>(() => Manager(target: Music + "/Random").DeleteAsync([Beck]));
-        Assert.Contains("target folder", PhoneFileManager.UnlockBlockedReason(Beck, Music + "/Random", Protected, []));
+        Assert.Contains("destination folder", PhoneFileManager.UnlockBlockedReason(Beck, Music + "/Random", Protected, []));
     }
 
     [Theory]

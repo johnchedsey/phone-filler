@@ -124,23 +124,23 @@ public sealed class AppSettings
     /// </summary>
     public static string? ValidateFolders(string? target, IReadOnlyCollection<string> protectedFolders)
     {
-        if (string.IsNullOrWhiteSpace(target)) return "Choose a target folder on the phone.";
+        if (string.IsNullOrWhiteSpace(target)) return "Choose a destination folder on the phone.";
         var t = RemotePath.Normalize(target);
-        if (RemotePath.HasDotSegment(t)) return "The target folder path can't contain '.' or '..'.";
+        if (RemotePath.HasDotSegment(t)) return "The destination folder's path can't contain '.' or '..'.";
         if (RemotePath.IsStorageRoot(t))
-            return "The target folder must be a sub-folder (e.g. /storage/emulated/0/Music/Random), not a storage root.";
+            return "The destination can't be the phone's whole storage. Choose a folder in it, such as /storage/emulated/0/Music/Random.";
         if (RemotePath.SplitStorageRoot(t) is { Below.Length: > 0 } s)
         {
             if (s.Below[0].Equals("Android", StringComparison.OrdinalIgnoreCase))
-                return "The target folder can't be in Android/, where apps keep their data.";
+                return "The destination can't be in the Android folder, because apps keep their data there.";
             if (s.Below.Length == 1 && SystemFolders.FirstOrDefault(f => f.Equals(s.Below[0], StringComparison.OrdinalIgnoreCase)) is { } sys)
-                return $"{sys} is a system folder, and Replace would delete everything in it. Choose a folder of its own, " +
+                return $"{sys} is a system folder, and Replace would delete everything in it. Choose a separate folder, " +
                        $"for example {RemotePath.Combine(s.Root, "Music", "Random")}.";
         }
         if (ProtectedPaths.Covering(t, protectedFolders) is { } p)
             return RemotePath.IsSame(p, t)
-                ? "The target folder can't also be a protected folder."
-                : $"The target folder can't be inside the protected folder {p}.";
+                ? "The destination can't also be a protected folder."
+                : $"The destination can't be inside the protected folder {p}.";
         return null;
     }
 }

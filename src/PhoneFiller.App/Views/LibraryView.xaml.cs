@@ -91,20 +91,20 @@ public partial class LibraryView : UserControl
         SortMenuItem.Header = ColumnChooser.SortLabel(TrackGrid);
         SortMenuItem.IsEnabled = TrackGrid.CurrentColumn != null;
         var n = TrackGrid.SelectedItems.Count;
-        QueueMenuItem.Header = n <= 1 ? "Add to transfer queue" : $"Add {n:N0} tracks to transfer queue";
+        QueueMenuItem.Header = n <= 1 ? "Add to transfer queue" : $"Add {n:N0} songs to transfer queue";
         QueueMenuItem.IsEnabled = n > 0;
     }
 
-    /// <summary>"Send to phone" / "Send 12 tracks to phone", greyed out with the reason when it can't run.</summary>
+    /// <summary>"Send to phone" / "Send 12 songs to phone", greyed out with the reason when it can't run.</summary>
     private void UpdateSendMenuItem()
     {
         if (Vm == null) return;
         var n = TrackGrid.SelectedItems.Count;
-        var label = n <= 1 ? "Send to phone" : $"Send {n:N0} tracks to phone";
-        var why = n == 0 ? "select tracks first" : Vm.Transfer.SendBlockedReason;
+        var label = n <= 1 ? "Send to phone" : $"Send {n:N0} songs to phone";
+        var why = n == 0 ? "select some songs first" : Vm.Transfer.SendBlockedReason;
         SendMenuItem.Header = why == null ? label : $"{label}  ({why})";
         SendMenuItem.IsEnabled = why == null;
-        SendMenuItem.ToolTip = "Adds to the target folder. Tracks already on the phone are skipped; nothing is replaced or deleted.";
+        SendMenuItem.ToolTip = "Copies to your destination folder. Songs already on the phone are skipped, and nothing is deleted.";
     }
 
     private void Grid_MouseDoubleClick(object sender, MouseButtonEventArgs e)

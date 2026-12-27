@@ -1,6 +1,9 @@
 namespace PhoneFiller.Core.Library;
 
-public sealed record ArtistEntry(string Name, int Tracks);
+public sealed record ArtistEntry(string Name, int Tracks)
+{
+    public string SongCount => Wording.Count(Tracks, "song");
+}
 
 /// <summary>The library's artist names, for finding one by typing or picking one at random.</summary>
 public sealed class ArtistCatalog

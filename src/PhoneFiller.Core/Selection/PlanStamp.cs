@@ -29,17 +29,17 @@ public sealed class PlanStamp
     public string? CannotStartReason(PlanStamp now)
     {
         if (!PhoneIndexed || HardwareId == null)
-            return "This preview was made without the phone, so it doesn't know what is already on it or how much space is free. " +
-                   "Click Preview again now that the phone is connected.";
-        if (now.HardwareId == null) return "Connect the phone first.";
+            return "The queue was filled without a phone connected, so it doesn't account for free space or songs already on it. " +
+                   "Fill the queue again before you start.";
+        if (now.HardwareId == null) return "Connect your phone first.";
         if (!string.Equals(HardwareId, now.HardwareId, StringComparison.Ordinal))
-            return "A different phone is connected than the one this preview was made for. Click Preview again.";
+            return "This queue was filled for a different phone. Fill it again before you start.";
         if (!string.Equals(TargetRoot, now.TargetRoot, StringComparison.OrdinalIgnoreCase))
-            return "The target folder changed since the preview. Click Preview again.";
+            return "The destination folder changed. Fill the queue again before you start.";
         if (!ProtectedFolders.SequenceEqual(now.ProtectedFolders, StringComparer.OrdinalIgnoreCase))
-            return "The protected folders changed since the preview. Click Preview again.";
+            return "Your protected folders changed. Fill the queue again before you start.";
         if (Mode != now.Mode)
-            return "Replace/Add changed since the preview. Click Preview again.";
+            return "You switched between Add and Replace. Fill the queue again before you start.";
         return null;
     }
 }

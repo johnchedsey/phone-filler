@@ -70,7 +70,7 @@ public partial class SettingsViewModel : ObservableObject
         _main.Settings.StartupConfigured = true;
         _main.SaveSettings();
         try { StartupRegistration.Set(value); }
-        catch (Exception ex) { MessageBox.Show("Couldn't change the Windows startup entry: " + ex.Message, "Phone Filler"); }
+        catch (Exception ex) { MessageBox.Show("Couldn't change whether Phone Filler starts with Windows: " + ex.Message, "Phone Filler"); }
     }
 
     partial void OnExtensionsChanged(string value)
@@ -94,7 +94,7 @@ public partial class SettingsViewModel : ObservableObject
     private void UpdateAdbStatus()
     {
         var found = AdbLocator.Find(_main.Settings.AdbPath);
-        AdbStatus = found != null ? "Using adb at " + found : "adb.exe not found. Click Download (≈ 15 MB from Google) or browse to an existing adb.exe.";
+        AdbStatus = found != null ? "Ready. Using " + found : "Phone Filler needs this small tool to connect to your phone. Download it from Google (about 15 MB), or browse to adb.exe if you already have it.";
     }
 
     [RelayCommand]
@@ -131,7 +131,7 @@ public partial class SettingsViewModel : ObservableObject
     [RelayCommand]
     private void BrowseAdb()
     {
-        var dlg = new OpenFileDialog { Title = "Locate adb.exe", Filter = "adb.exe|adb.exe" };
+        var dlg = new OpenFileDialog { Title = "Find adb.exe", Filter = "adb.exe|adb.exe" };
         if (dlg.ShowDialog() == true) AdbPath = dlg.FileName;
         _ = _main.StartAdbAsync();
     }
@@ -147,11 +147,11 @@ public partial class SettingsViewModel : ObservableObject
             AdbPath = "";
             UpdateAdbStatus();
             await _main.StartAdbAsync();
-            MessageBox.Show("Android platform-tools installed to\n" + Path.GetDirectoryName(path), "Phone Filler");
+            MessageBox.Show("The phone connection tool is ready. It was saved in:\n" + Path.GetDirectoryName(path), "Phone Filler");
         }
         catch (Exception ex)
         {
-            MessageBox.Show("Download failed: " + ex.Message, "Phone Filler");
+            MessageBox.Show("Couldn't download the tool: " + ex.Message, "Phone Filler");
         }
         finally
         {
@@ -170,10 +170,10 @@ public partial class SettingsViewModel : ObservableObject
     {
         var registered = QuickSend.ExplorerIntegration.RegisteredExe();
         ExplorerStatus = registered == null
-            ? "Not added."
+            ? "Not added yet."
             : string.Equals(registered, Environment.ProcessPath, StringComparison.OrdinalIgnoreCase)
-                ? $"Added: right-click music files → \"{QuickSend.ExplorerIntegration.FileLabel}\", folders → \"{QuickSend.ExplorerIntegration.FolderLabel}\"."
-                : $"Added, but it points to another copy of the app ({registered}). Click Add to point it at this one.";
+                ? $"Added. Right-click music files and choose \"{QuickSend.ExplorerIntegration.FileLabel}\", or right-click a folder and choose \"{QuickSend.ExplorerIntegration.FolderLabel}\"."
+                : $"The menu opens a different copy of Phone Filler ({registered}). Click Add to use this one instead.";
     }
 
     [RelayCommand]

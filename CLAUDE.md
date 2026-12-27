@@ -33,13 +33,13 @@ Windows desktop app that indexes a large PC music library (50k+ tracks, mixed fo
 - **The transfer queue has three parts, in this order** (also the sending order; `TrackSource`):
   1. **Picked**: added by hand from the Library ("Add to transfer queue"). They ignore the genre filter. They may exceed
      Max data (with a warning, and then nothing is added after them) but never the phone's free space.
-  2. **Artist**: "Include tracks from these artists", always single tracks (whole-album mode is only for the random
-     part), one "[5] tracks from <artist>" line each. Picked tracks count
+  2. **Artist**: "Songs from specific artists", always single tracks (whole-album mode is only for the random
+     part), one "[5] songs from <artist>" line each. Picked tracks count
      towards the number. The list is emptied when a transfer completes (also a resumed one), so the next run starts
      fresh; not after an interruption or a "Send to phone". Profiles keep their own list. Artists are found by typing (`Library/ArtistCatalog`) or added with "🎲 Random artist", which
      obeys the Transfer genre filter.
   3. **Random**: fills the rest. Reroll changes only this part; the artist tracks have their own seed and a
-     "Choose different tracks" button.
+     "Reroll artist songs" button.
      - **Song length** (`LengthFilter`, min and max as `hh.mm.ss`, saved in profiles) limits only this part, and
        only single tracks. Tracks of unknown length are left out while a limit is set. **It doesn't apply to whole
        albums** (the user's decision): they are sent complete, and the boxes are greyed out.
@@ -61,7 +61,7 @@ Windows desktop app that indexes a large PC music library (50k+ tracks, mixed fo
   still draws from tracks where either tag matches (`Track.MatchesArtist`).
 
 - **The library keeps itself up to date.** The app runs in the tray and starts with Windows (with a toggle in Settings).
-  Changes are reported only by a quiet status line on the Library page ("Auto-updated 2 min ago: +14 added, −3 removed"),
+  Changes are reported only by a quiet status line on the Library page ("Updated 2 min ago: 14 added, 3 removed"),
   with no pop-ups.
 
 ## Versioning
@@ -210,7 +210,7 @@ dotnet publish src/PhoneFiller.App -c Release -r win-x64 --self-contained -p:Pub
     (`QuickSendViewModel`) also try a reconnect before reporting "no phone". Any phone that connects over WiFi is added
     to `PairedPhones`.
   - The Phone page's WiFi card is three steps (`DeviceView.xaml`): the QR code (QRCoder, MIT), plus expanders for code
-    pairing and manual connect, and a separate "Switch this phone to WiFi" card.
+    pairing and manual connect, and a separate "Switch from USB to Wi-Fi" card.
   - `DeviceViewModel.Manage.cs` drives those actions. It captures phone, target and rows before any prompt, and drops the
     Transfer preview afterwards (`OnPhoneFilesChanged`).
   - The Phone page's right-hand panel can be hidden (`ToggleInfoPanel`); the choice is saved in `AppSettings.ShowPhoneInfoPanel`.
@@ -232,7 +232,7 @@ dotnet publish src/PhoneFiller.App -c Release -r win-x64 --self-contained -p:Pub
     `InvalidatePlan` (settings changed) strips the remembered plans, because they no longer hold; `DropPlan` doesn't.
     The history is cleared when a job runs.
   - Edits to the queue never empty it. Adding or removing a track, or removing an artist, changes the plan in place
-    (`EditPlan`, `DrawParts.None`: nothing new is drawn). "Add artist tracks to queue" uses `DrawParts.Artists` (keeps the
+    (`EditPlan`, `DrawParts.None`: nothing new is drawn). "Add artist songs to queue" uses `DrawParts.Artists` (keeps the
     random tracks, adds none). Other artist-list changes only show a reminder. Each artist's draw is seeded separately
     (`SelectionEngine.SeedFor`), so the other artists keep their tracks. Changing Max data, the random fill type,
     the song length or the genre filter leaves the queue as it is too (`OnFillSettingsChanged`): they only affect the next fill. Only phone,
@@ -283,6 +283,20 @@ dotnet publish src/PhoneFiller.App -c Release -r win-x64 --self-contained -p:Pub
 - A damaged `settings.json` is never silently replaced by defaults (that would forget the protected folders).
 
 ## Conventions
+- **On-screen wording** (agreed with the user 2026-12-27). Some names in the code differ from the words on screen:
+
+  | On screen | In the code and this file |
+  |---|---|
+  | destination folder | target folder (`TargetFolder`) |
+  | size limit | Max data, cap (`CapGb`) |
+  | Fill queue | Preview (`PreviewCommand`) |
+  | songs | tracks |
+  | Wi-Fi | WiFi |
+
+  - Say what the user can do or what happened, in full sentences. Don't explain how the app works, and don't use capitals
+    for emphasis, "(s)", or internal words such as "eligible", "quota" or "cap".
+  - Use `Wording.Count(n, "song")` for counts, so one item reads "1 song".
+  - `TransferOutcome.Message` says why a transfer stopped, not that it can be resumed; the caller adds that.
 - Use async I/O and never block the UI thread. Heavy work (tag scan, planning) runs via `Task.Run`.
   - **Transfers too:** both view models run `TransferEngine.RunAsync` inside `Task.Run`, and `AdbClient.PushFileAsync`
     uses `ConfigureAwait(false)`. When the per-64 KB awaits resumed on the WPF thread, WiFi pushes ran at about 0.55 MB/s

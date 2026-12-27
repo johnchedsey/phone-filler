@@ -40,13 +40,13 @@ public partial class DeviceViewModel
 
     /// <summary>Why the highlighted rows can't be changed now, or null if they can.</summary>
     private string? ManageBlockedReason =>
-        Serial == null || main.HardwareId is not { } hw ? "Connect a phone first."
+        Serial == null || main.HardwareId is not { } hw ? "Connect your phone first."
         : IsManaging ? "Working…"
         : main.Transfer.IsRunning || main.Transfer.IsPreparingSend || DeviceLease.IsHeld(AppPaths.LocksDir, hw)
-            ? "A transfer is running. Files can be changed when it has finished."
-        : _selection.Count == 0 ? "Select rows inside the target folder to rename, move or delete them (Ctrl or Shift for several)."
+            ? "A transfer is running. You can change files when it's finished."
+        : _selection.Count == 0 ? "Select something in your destination folder to rename, move or delete it."
         : _selection.Select(e => PhoneFileManager.BlockedReason(e.FullPath, main.TargetFolder, main.ProtectedFolders, main.UnlockedFolders)).FirstOrDefault(r => r != null)
-          is { } why ? why + (!WillLock && CanToggleUnlock ? " Unlock it to change it." : "") : null;
+          is { } why ? why + (!WillLock && CanToggleUnlock ? " Unlock it to make changes." : "") : null;
 
     public bool CanManage => ManageBlockedReason == null;
     public bool CanRename => CanManage && _selection.Count == 1;
@@ -90,8 +90,8 @@ public partial class DeviceViewModel
         if (dialog.ShowDialog() != true) return;
         var losing = PhoneFileManager.LosingProtection(c.Paths, dialog.Destination, main.ProtectedFor(c.HardwareId));
         if (losing.Count > 0 && MessageBox.Show(
-                $"This moves {(losing.Count == 1 ? $"\"{RemotePath.FileName(losing[0])}\"" : $"{losing.Count:N0} items")} out of a protected folder, to\n\n{dialog.Destination}\n\n" +
-                "That folder isn't protected, so the next Replace run will DELETE what you move there.\n\nMove anyway?",
+                $"Move {(losing.Count == 1 ? $"\"{RemotePath.FileName(losing[0])}\"" : $"{losing.Count:N0} items")} out of a protected folder?\n\n" +
+                $"{dialog.Destination} isn't protected, so the next Replace will delete anything you move there.",
                 "Move out of a protected folder", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes)
         {
             BrowseStatus = "Nothing was moved.";
@@ -112,17 +112,17 @@ public partial class DeviceViewModel
         catch (Exception ex)
         {
             BrowseStatus = "Nothing was deleted.";
-            MessageBox.Show("Couldn't count the files, so nothing was deleted.\n\n" + ex.Message, "Delete from phone");
+            MessageBox.Show("Nothing was deleted, because the files couldn't be counted.\n\n" + ex.Message, "Delete from phone");
             return;
         }
         finally { IsManaging = false; }
 
         var what = string.Join(" and ", new[] { Plural(contents.Folders, "folder"), Plural(contents.LooseFiles, "file") }.Where(s => s.Length > 0));
-        var inside = contents.Folders > 0 ? $"{contents.TotalFiles:N0} file{(contents.TotalFiles == 1 ? "" : "s")} in total, " : "";
+        var inside = contents.Folders > 0 ? $"{Wording.Count(contents.TotalFiles, "file")} in total, " : "";
         var names = string.Join("\n", c.Entries.Take(10).Select(e => "    " + e.Name));
         if (c.Entries.Count > 10) names += $"\n    … and {c.Entries.Count - 10:N0} more";
         var kept = c.Paths.Any(p => ProtectedPaths.IsProtected(p, main.ProtectedFor(c.HardwareId)))
-            ? "🔓 This is music from a protected folder that you unlocked.\n\n" : "";
+            ? "🔓 This includes music you unlocked in a protected folder.\n\n" : "";
         if (MessageBox.Show($"Permanently delete {what} from the phone ({inside}{Fmt.Bytes(contents.Bytes)})?\n\n{names}\n\n{kept}This can't be undone.",
                 "Delete from phone", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes)
         {
@@ -133,7 +133,7 @@ public partial class DeviceViewModel
             ProtectedPaths.UnlockedAfterRemoval);
     }
 
-    private static string Plural(int n, string noun) => n == 0 ? "" : $"{n:N0} {noun}{(n == 1 ? "" : "s")}";
+    private static string Plural(int n, string noun) => n == 0 ? "" : Wording.Count(n, noun);
 
     /// <param name="unlockedAfter">The phone's unlocked folders after the items in the second argument were changed.</param>
     private async Task RunManageAsync(ManageContext c, string title, string verb, string logDetail, Func<IProgress<int>, Task<ManageResult>> work,
@@ -157,12 +157,12 @@ public partial class DeviceViewModel
             {
                 problem = status + "\n\n" + string.Join("\n\n", r.Failed.Take(8).Select(f => $"{RemotePath.FileName(f.Path)}: {f.Reason}"));
                 if (r.Failed.Count > 8) problem += $"\n\n… and {r.Failed.Count - 8:N0} more (see the log).";
-                if (r.NotTried.Count > 0) problem += $"\n\nThe phone stopped answering, so {r.NotTried.Count:N0} more weren't touched.";
+                if (r.NotTried.Count > 0) problem += $"\n\nThe phone stopped answering, so {Wording.Count(r.NotTried.Count, "other item")} {(r.NotTried.Count == 1 ? "wasn't" : "weren't")} changed.";
             }
         }
         catch (Exception ex)
         {
-            status = $"{title} didn't run.";
+            status = $"{title} didn't finish.";
             problem = ex.Message;
         }
         finally { IsManaging = false; }

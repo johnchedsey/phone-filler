@@ -54,7 +54,7 @@ public static class QuickSend
         {
             if (!seen.Add(t.Path)) continue;
             if (protectedFolders.Contains(t)) { skipped.Add(new SkippedFile(t.Path, "already in a protected folder")); continue; }
-            if (targetFolder.Contains(t)) { skipped.Add(new SkippedFile(t.Path, "already in the target folder")); continue; }
+            if (targetFolder.Contains(t)) { skipped.Add(new SkippedFile(t.Path, "already in the destination folder")); continue; }
             items.Add(new PlannedItem(t, SelectionEngine.BuildRemotePath(targetRoot, t, used, protectedFolders.Roots)));
         }
         return new QuickSendPlan { Items = items, Skipped = skipped };

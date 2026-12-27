@@ -17,7 +17,7 @@ public sealed class TrayIcon : IDisposable
         var menu = new WinForms.ContextMenuStrip();
         var open = menu.Items.Add("Open Phone Filler", null, (_, _) => OpenRequested?.Invoke());
         open.Font = new System.Drawing.Font(open.Font, System.Drawing.FontStyle.Bold);
-        menu.Items.Add("Rescan library now", null, (_, _) => RescanRequested?.Invoke());
+        menu.Items.Add("Rescan library", null, (_, _) => RescanRequested?.Invoke());
         menu.Items.Add(new WinForms.ToolStripSeparator());
         menu.Items.Add("Quit", null, (_, _) => QuitRequested?.Invoke());
 

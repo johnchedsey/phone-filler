@@ -198,6 +198,7 @@
                                   CommandParameter="{Binding PlacementTarget.SelectedItem, RelativeSource={RelativeSource AncestorType=ContextMenu}}"/>
                         <Separator/>
                         <MenuItem x:Name="SortMenuItem" InputGestureText="F3" Click="SortMenuItem_Click"/>
+                        <MenuItem x:Name="FitMenuItem" Click="FitMenuItem_Click"/>
                         <MenuItem Header="Show in Explorer"
                                   Command="{Binding PlacementTarget.DataContext.OpenFolderCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
                                   CommandParameter="{Binding PlacementTarget.SelectedItem, RelativeSource={RelativeSource AncestorType=ContextMenu}}"/>

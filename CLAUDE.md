@@ -327,6 +327,9 @@ dotnet publish src/PhoneFiller.App -c Release -r win-x64 --self-contained -p:Pub
     shared with the Transfer page's queue grid, which saves to `HiddenQueueColumns`).
     Hidden columns are saved in `AppSettings.HiddenLibraryColumns`, keyed by each column's `SortMemberPath`, so a new
     column needs a unique one. At least one column always stays visible.
+  - Double-clicking the line between two headings, or "Fit … column" in the right-click menu, fits a column to its longest
+    entry (`Views/ColumnFitter`, both grids). It looks at every row, not just those on screen, and sets a fixed width.
+  - A grid's `MouseDoubleClick` also fires for its headings and scroll bars: check for a `DataGridRow` (`VisualTree.Ancestor`).
   - **Column virtualization is off and columns have fixed widths.** With a star column, or with column virtualization on,
     the grid rendered squashed or blank.
 - Never scroll or lay out a list inside its collection's `CollectionChanged`; post it at `Background` priority

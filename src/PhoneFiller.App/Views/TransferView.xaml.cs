@@ -11,11 +11,13 @@ namespace PhoneFiller.App.Views;
 public partial class TransferView : UserControl
 {
     private readonly ColumnChooser _columns;
+    private readonly ColumnFitter _fitter;
 
     public TransferView()
     {
         InitializeComponent();
         _columns = new ColumnChooser(QueueGrid, keys => (DataContext as TransferViewModel)?.SaveHiddenColumns(keys));
+        _fitter = new ColumnFitter(QueueGrid);
         DataContextChanged += (_, e) =>
         {
             if (e.NewValue is not TransferViewModel vm) return;
@@ -39,13 +41,16 @@ public partial class TransferView : UserControl
     {
         if (_columns.TryOpenForHeader(e)) return;
         SortMenuItem.Header = ColumnChooser.SortLabel(QueueGrid);
-        SortMenuItem.IsEnabled = QueueGrid.CurrentColumn != null;
+        FitMenuItem.Header = ColumnFitter.MenuLabel(QueueGrid);
+        SortMenuItem.IsEnabled = FitMenuItem.IsEnabled = QueueGrid.CurrentColumn != null;
         RemoveMenuItem.IsEnabled = QueueGrid.SelectedItems.Count > 0 && DataContext is TransferViewModel { CanEditQueue: true };
     }
 
     private void KeepQueuePlace() => KeyboardSupport.KeepPlace(QueueGrid, x => (x as QueueRow)?.Track.Path);
 
     private void SortMenuItem_Click(object sender, RoutedEventArgs e) => SortByCurrentColumn();
+
+    private void FitMenuItem_Click(object sender, RoutedEventArgs e) => _fitter.FitCurrent();
 
     private void QueueGrid_PreviewKeyDown(object sender, KeyEventArgs e)
     {

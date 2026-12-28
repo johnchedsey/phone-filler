@@ -9,11 +9,13 @@ namespace PhoneFiller.App.Views;
 public partial class LibraryView : UserControl
 {
     private readonly ColumnChooser _columns;
+    private readonly ColumnFitter _fitter;
 
     public LibraryView()
     {
         InitializeComponent();
         _columns = new ColumnChooser(TrackGrid, keys => Vm?.SaveHiddenColumns(keys));
+        _fitter = new ColumnFitter(TrackGrid);
         DataContextChanged += (_, e) =>
         {
             if (e.OldValue is LibraryViewModel old)
@@ -52,6 +54,8 @@ public partial class LibraryView : UserControl
 
     private void SortMenuItem_Click(object sender, RoutedEventArgs e) => SortBy(TrackGrid.CurrentColumn);
 
+    private void FitMenuItem_Click(object sender, RoutedEventArgs e) => _fitter.FitCurrent();
+
     /// <summary>F3 sorts by the current cell's column (Shift+F3 adds it), like a click on its heading.</summary>
     private void Grid_PreviewKeyDown(object sender, KeyEventArgs e)
     {
@@ -89,7 +93,8 @@ public partial class LibraryView : UserControl
         if (_columns.TryOpenForHeader(e)) return;
         UpdateSendMenuItem();
         SortMenuItem.Header = ColumnChooser.SortLabel(TrackGrid);
-        SortMenuItem.IsEnabled = TrackGrid.CurrentColumn != null;
+        FitMenuItem.Header = ColumnFitter.MenuLabel(TrackGrid);
+        SortMenuItem.IsEnabled = FitMenuItem.IsEnabled = TrackGrid.CurrentColumn != null;
         var n = TrackGrid.SelectedItems.Count;
         QueueMenuItem.Header = n <= 1 ? "Add to transfer queue" : $"Add {n:N0} songs to transfer queue";
         QueueMenuItem.IsEnabled = n > 0;
@@ -107,8 +112,9 @@ public partial class LibraryView : UserControl
         SendMenuItem.ToolTip = "Copies to your destination folder. Songs already on the phone are skipped, and nothing is deleted.";
     }
 
+    /// <summary>Double-clicking a song shows its artist. The grid also reports double-clicks on its headings and scroll bars; those don't count.</summary>
     private void Grid_MouseDoubleClick(object sender, MouseButtonEventArgs e)
     {
-        if (TrackGrid.SelectedItem is Core.Library.Track t) Vm?.ShowArtistCommand.Execute(t);
+        if (VisualTree.Ancestor<DataGridRow>(e.OriginalSource as DependencyObject, TrackGrid) is { Item: Core.Library.Track t }) Vm?.ShowArtistCommand.Execute(t);
     }
 }

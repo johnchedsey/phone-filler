@@ -337,6 +337,7 @@
                 <DataGrid.ContextMenu>
                     <ContextMenu>
                         <MenuItem x:Name="SortMenuItem" InputGestureText="F3" Click="SortMenuItem_Click"/>
+                        <MenuItem x:Name="FitMenuItem" Click="FitMenuItem_Click"/>
                         <MenuItem x:Name="RemoveMenuItem" Header="Remove selected" InputGestureText="Del" Command="{Binding PlacementTarget.DataContext.RemoveSelectedCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
                                   CommandParameter="{Binding PlacementTarget.SelectedItems, RelativeSource={RelativeSource AncestorType=ContextMenu}}"/>
                     </ContextMenu>

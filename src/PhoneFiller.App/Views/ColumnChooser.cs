@@ -75,20 +75,11 @@ public sealed class ColumnChooser(DataGrid grid, Action<IEnumerable<string>> sav
     /// <summary>For the grid's ContextMenuOpening: opens the chooser if a column heading was right-clicked. True if it did.</summary>
     public bool TryOpenForHeader(ContextMenuEventArgs e)
     {
-        for (var d = e.OriginalSource as DependencyObject; d != null && d != grid; d = ParentOf(d))
-        {
-            if (d is not DataGridColumnHeader header) continue;
-            e.Handled = true;
-            var menu = BuildMenu();
-            menu.PlacementTarget = header;
-            menu.IsOpen = true;
-            return true;
-        }
-        return false;
+        if (VisualTree.Ancestor<DataGridColumnHeader>(e.OriginalSource as DependencyObject, grid) is not { } header) return false;
+        e.Handled = true;
+        var menu = BuildMenu();
+        menu.PlacementTarget = header;
+        menu.IsOpen = true;
+        return true;
     }
-
-    private static DependencyObject? ParentOf(DependencyObject d) =>
-        d is System.Windows.Media.Visual or System.Windows.Media.Media3D.Visual3D
-            ? System.Windows.Media.VisualTreeHelper.GetParent(d)
-            : LogicalTreeHelper.GetParent(d); // e.g. a Run inside a TextBlock
 }
